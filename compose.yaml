@@ -1,0 +1,22 @@
+services:
+  gallery:
+    image: wisp-gallery:0.1.0
+    build: .
+    restart: unless-stopped
+    user: "10001:10001"
+    group_add:
+      - "${WISP_READ_GID:?Set the wisp-read group ID}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      WISP_PUBLIC_URL: "${WISP_PUBLIC_URL:?Set the public HTTPS origin}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - type: bind
+        source: "${WISP_PUBLISHED_DIR:?Set the absolute path to published}"
+        target: /published
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "cards.html" import grid %}
+{% block title %}{% if active_tag %}{{ active_tag }} · {% endif %}Wisp Gallery{% endblock %}
+{% block gallery_current %}{% if not active_tag %}aria-current="page"{% endif %}{% endblock %}
+{% block content %}
+<section class="intro" aria-labelledby="gallery-title">
+  <div class="intro-main">
+    {% if active_tag %}<a class="back-link" href="/">← All captures</a>{% endif %}
+    <h1 id="gallery-title">{% if active_tag %}{{ active_tag }}{% else %}Capture <em>gallery</em>{% endif %}</h1>
+    <p class="library-count">
+      <span>{{ videos }} {% if videos == 1 %}clip{% else %}clips{% endif %}</span>
+      <span>{{ images }} {% if images == 1 %}screenshot{% else %}screenshots{% endif %}</span>
+    </p>
+  </div>
+</section>
+<section class="collection" aria-labelledby="results-title">
+  <div class="toolbar">
+    <nav class="switcher" aria-label="Media type">
+      <a href="{{ all_url }}" {% if not kind %}aria-current="page"{% endif %}>All</a>
+      <a href="{{ clips_url }}" {% if kind == "video" %}aria-current="page"{% endif %}>Clips</a>
+      <a href="{{ stills_url }}" {% if kind == "image" %}aria-current="page"{% endif %}>Screenshots</a>
+    </nav>
+    <form method="get" action="{{ form_path }}" class="search">
+      {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+      <label class="visually-hidden" for="q">Search by title or tag</label>
+      <span class="search-icon" aria-hidden="true"></span>
+      <input type="search" id="q" name="q" value="{{ q }}" maxlength="120" placeholder="Search titles or tags">
+      <button type="submit" class="search-submit">Search</button>
+    </form>
+  </div>
+  {% if tags %}
+  <nav class="tags" aria-label="Browse by tag">
+    {% for tag in tags %}
+      <a href="{{ tag.url }}" {% if active_tag == tag.name %}aria-current="page"{% endif %}>{{ tag.name }} <span>{{ tag.count }}</span></a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <div class="section-heading">
+    <h2 id="results-title">{% if q %}Search results{% elif active_tag %}Tagged captures{% else %}Recent captures{% endif %}</h2>
+    <span>{{ count }} {% if count == 1 %}capture{% else %}captures{% endif %}</span>
+  </div>
+  {% if items %}
+    {{ grid(items) }}
+  {% else %}
+    <div class="empty">
+      <h3>{% if q or kind %}No matching captures{% else %}No captures yet{% endif %}</h3>
+      {% if q or kind %}<a class="dl-button" data-variant="secondary" href="{{ form_path }}">Clear filters</a>{% endif %}
+    </div>
+  {% endif %}
+  {% if pages > 1 %}
+  <nav class="pagination" aria-label="Gallery pages">
+    {% if prev %}<a class="dl-button" data-variant="secondary" href="{{ prev }}">← Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if next %}<a class="dl-button" data-variant="secondary" href="{{ next }}">Next →</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

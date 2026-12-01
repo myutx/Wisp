@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wisp Publisher</title>
+  <link rel="stylesheet" href="design-tokens.css">
+  <link rel="stylesheet" href="publisher.css">
+  <script src="publisher.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brandmark" aria-hidden="true"></span><span>Wisp</span><span class="brand-detail">Publisher</span></div>
+    <div class="top-actions" id="topActions" hidden>
+      <button class="quiet" id="settingsButton" type="button">Settings</button>
+      <button class="quiet" id="lockButton" type="button">Lock</button>
+    </div>
+  </header>
+
+  <main class="owner" id="ownerScreen">
+    <form class="owner-card" id="ownerForm">
+      <span class="brandmark owner-mark" aria-hidden="true"></span>
+      <h1 id="ownerTitle">Opening Wisp</h1>
+      <p class="muted" id="ownerHelp" hidden></p>
+      <fieldset class="owner-fields" id="ownerFields" disabled hidden>
+        <label for="password">Owner password</label>
+        <input class="dl-field" id="password" type="password" maxlength="1024" required>
+        <div id="confirmGroup" hidden>
+          <label for="confirmPassword">Confirm password</label>
+          <input class="dl-field" id="confirmPassword" type="password" maxlength="1024" autocomplete="new-password">
+        </div>
+        <button class="dl-button" type="submit" id="ownerSubmit">Unlock</button>
+      </fieldset>
+      <p class="error" role="alert" id="ownerError" hidden></p>
+    </form>
+  </main>
+
+  <main class="workspace" id="workspace" hidden>
+    <aside class="sidebar" aria-label="Library navigation">
+      <div class="sidebar-heading">Library</div>
+      <nav id="sections" aria-label="Capture collections">
+        <button class="nav-row" type="button" data-view="recent" aria-current="page"><span class="nav-glyph grid-glyph" aria-hidden="true"></span><span>All captures</span><small id="recentCount"></small></button>
+        <button class="nav-row" type="button" data-view="published"><span class="nav-glyph published-glyph" aria-hidden="true"></span><span>Published</span><small id="publishedCount"></small></button>
+        <button class="nav-row" type="button" data-view="trash"><span class="nav-glyph trash-glyph" aria-hidden="true"></span><span>Trash</span><small id="trashCount"></small></button>
+      </nav>
+      <div class="watched">
+        <div class="sidebar-heading folder-heading"><span>Watched folders</span><button class="icon-button" id="sidebarFolderButton" type="button" aria-label="Add watched folder">+</button></div>
+        <div id="folders"></div>
+      </div>
+      <div class="host-status" id="hostStatus"></div>
+    </aside>
+
+    <section class="library" aria-labelledby="libraryTitle">
+      <div class="library-header">
+        <div>
+          <h1 id="libraryTitle">Recent captures</h1>
+          <p class="muted" id="captionCount"></p>
+        </div>
+        <div class="library-actions">
+          <button class="dl-button secondary" id="folderButton" type="button">Add folder</button>
+          <button class="dl-button" id="fileButton" type="button"><span aria-hidden="true">+</span> Add files</button>
+        </div>
+      </div>
+      <div class="library-filters">
+        <label class="search">
+          <span class="visually-hidden">Search titles or tags</span>
+          <span class="search-icon" aria-hidden="true"></span>
+          <input class="dl-field" id="search" type="search" maxlength="120" placeholder="Search titles or tags">
+        </label>
+        <label><span class="visually-hidden">Media type</span>
+          <select class="dl-field kind-select" id="kindFilter">
+            <option value="">All media</option><option value="video">Clips</option><option value="image">Screenshots</option>
+          </select>
+        </label>
+        <button class="quiet" type="button" id="rescanButton">Rescan</button>
+      </div>
+      <p class="feedback" id="libraryNotice" role="status" hidden></p>
+      <div class="library-empty" id="libraryEmpty" hidden>
+        <div class="empty-symbol" aria-hidden="true"></div>
+        <h2 id="emptyTitle"></h2>
+        <p id="emptyHelp" class="muted"></p>
+        <button id="emptyAction" class="dl-button secondary" type="button" hidden></button>
+      </div>
+      <ul class="capture-grid" id="captureGrid" role="list"></ul>
+      <nav id="pagination" class="pagination" aria-label="Capture pages" hidden>
+        <button class="quiet" id="previousPage" type="button">← Previous</button>
+        <span id="pagePosition" class="muted"></span>
+        <button class="quiet" id="nextPage" type="button">Next →</button>
+      </nav>
+    </section>
+
+    <aside class="inspector" aria-labelledby="inspectorTitle">
+      <div class="inspector-header">
+        <h2 id="inspectorTitle" tabindex="-1">Capture details</h2>
+        <button class="quiet" id="closeInspector" type="button" hidden>Close</button>
+      </div>
+      <div id="inspectorEmpty" class="inspector-empty">
+        <span class="empty-symbol" aria-hidden="true"></span><p class="muted">Select a capture to preview and edit it.</p>
+      </div>
+      <div id="detail" hidden>
+        <div class="preview" id="preview"><p class="muted" id="previewMessage"></p></div>
+        <div class="record-meta">
+          <span id="recordKind"></span><time id="recordDate"></time><span class="badge" id="recordVisibility"></span>
+        </div>
+        <p class="filename" id="filename"></p>
+        <form id="editForm">
+          <label for="displayTitle">Display title</label>
+          <input class="dl-field" id="displayTitle" maxlength="160" required>
+          <label for="game">Game tag</label>
+          <input class="dl-field" id="game" maxlength="40" aria-describedby="gameHint">
+          <p id="gameHint" class="hint"></p>
+          <label for="tags">Other tags</label>
+          <input class="dl-field" id="tags" aria-describedby="tagsHint" placeholder="Highlights, co-op">
+          <p class="hint" id="tagsHint">Separate tags with commas.</p>
+          <button class="dl-button secondary" type="submit" id="saveEdit">Save locally</button>
+        </form>
+
+        <section class="share" aria-labelledby="shareTitle">
+          <h3 id="shareTitle">Sharing</h3>
+          <div id="shareControls">
+            <label for="visibility">Share as</label>
+            <select id="visibility" class="dl-field">
+              <option value="public">Public</option><option value="unlisted">Unlisted</option>
+            </select>
+            <p class="hint" id="visibilityHelp"></p>
+            <button class="dl-button" id="publishButton" type="button">Publish to gallery</button>
+          </div>
+          <div class="transfer" id="transfer" hidden>
+            <p id="transferStatus" role="status"></p>
+            <progress id="transferProgress" aria-label="Upload progress" max="100" hidden></progress>
+          </div>
+          <p class="error" id="detailError" role="alert" hidden></p>
+          <p class="feedback" id="detailNotice" role="status" hidden></p>
+          <div class="share-row">
+            <button class="dl-button secondary" id="retryButton" type="button" hidden>Retry</button>
+            <button class="dl-button secondary" id="copyButton" type="button" hidden>Copy link</button>
+            <button class="quiet critical" id="unpublishButton" type="button" hidden>Unpublish</button>
+          </div>
+          <div class="transfer" id="cleanup" hidden>
+            <p id="cleanupText" class="hint"></p>
+            <button class="quiet" id="cleanupButton" type="button">Retry cleanup</button>
+          </div>
+        </section>
+        <div class="local-action">
+          <button class="quiet" id="trashButton" type="button">Move to Trash</button>
+          <p class="hint" id="trashHint">The source file stays in its folder.</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form id="settingsForm">
+      <div class="dialog-top"><h2 id="settingsTitle">Gallery connection</h2><button class="quiet" data-close="settingsDialog" type="button">Close</button></div>
+      <div class="form-grid address">
+        <div><label for="host">SFTP host</label><input class="dl-field" id="host" placeholder="192.168.1.50" required></div>
+        <div><label for="port">Port</label><input class="dl-field" id="port" type="number" min="1" max="65535" value="22" required></div>
+      </div>
+      <label for="account">SFTP account</label>
+      <input class="dl-field" id="account" placeholder="wisp-publisher" required>
+      <label for="keyPath">SSH private key</label>
+      <div class="paired">
+        <input class="dl-field" id="keyPath" readonly required>
+        <button class="dl-button secondary" id="keyButton" type="button">Choose key</button>
+      </div>
+      <label for="fingerprint">Server fingerprint</label>
+      <input class="dl-field" id="fingerprint" placeholder="SHA256:…" required>
+      <label for="publicUrl">Gallery URL</label>
+      <input class="dl-field" id="publicUrl" type="url" placeholder="https://clips.example.com" required>
+      <p class="hint">Share links use this address. Uploads go to the SFTP host above.</p>
+      <p class="error" role="alert" id="settingsError" hidden></p>
+      <button class="dl-button" id="saveSettings" type="submit">Save connection</button>
+    </form>
+  </dialog>
+
+  <dialog id="folderDialog" aria-labelledby="folderTitle">
+    <form id="folderForm">
+      <div class="dialog-top"><h2 id="folderTitle">Watched folder</h2><button class="quiet" data-close="folderDialog" type="button">Close</button></div>
+      <p id="folderPath" class="filename"></p>
+      <label for="folderGame">Default game tag</label>
+      <input class="dl-field" id="folderGame" maxlength="40" placeholder="Use the filename prefix">
+      <p class="hint">A capture’s game tag takes priority over this rule.</p>
+      <p class="error" role="alert" id="folderError" hidden></p>
+      <div class="dialog-actions">
+        <button class="dl-button" type="submit">Save rule</button>
+        <button class="quiet critical" id="removeFolder" type="button">Stop watching</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="unpublishDialog" aria-labelledby="unpublishTitle">
+    <div class="dialog-top"><h2 id="unpublishTitle">Unpublish capture?</h2></div>
+    <p class="muted">The gallery link will go offline. The source capture and its local edits stay in Wisp.</p>
+    <div class="dialog-actions">
+      <button class="dl-button secondary" data-close="unpublishDialog" type="button" autofocus>Cancel</button>
+      <button class="dl-button" id="confirmUnpublish" type="button">Unpublish</button>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "identifier": "publisher",
+  "description": "Owner commands restricted to the bundled Wisp publisher window",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen", "core:event:allow-unlisten",
+    "allow-owner-status", "allow-create-owner", "allow-unlock", "allow-lock",
+    "allow-snapshot", "allow-scan", "allow-pick-folder", "allow-pick-files",
+    "allow-pick-ssh-key", "allow-folder-rule", "allow-remove-folder",
+    "allow-save-settings", "allow-edit", "allow-trash", "allow-inspect",
+    "allow-publish", "allow-unpublish", "allow-retry", "allow-retry-cleanup",
+    "allow-copy-link"
+  ]
+}

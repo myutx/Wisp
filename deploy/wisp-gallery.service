@@ -1,0 +1,17 @@
+[Unit]
+Description=Wisp gallery
+ConditionPathIsDirectory=%h/.local/share/wisp/data/published
+
+[Service]
+Environment=WISP_PUBLISHED_DIR=%h/.local/share/wisp/data/published
+Environment=WISP_BIND=127.0.0.1:8080
+Environment=WISP_PUBLIC_URL=http://127.0.0.1:8080
+EnvironmentFile=-%h/.config/wisp/gallery.env
+ExecStart=%h/.local/share/wisp/bin/wisp-gallery
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

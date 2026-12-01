@@ -1,0 +1,22 @@
+{% macro grid(items) %}
+<ul class="capture-grid" role="list">
+  {% for item in items %}
+  <li class="capture">
+    <a class="capture-link" href="/watch/{{ item.id }}">
+      <div class="cover">
+        <img src="/thumbnail/{{ item.id }}" width="640" height="360" loading="lazy" decoding="async" alt="">
+        <span class="kind-label">
+          {% if item.video %}<span class="play" aria-hidden="true"></span> Clip
+          {% else %}<span class="still-icon" aria-hidden="true"></span> Screenshot{% endif %}
+        </span>
+      </div>
+      <h3>{{ item.title }}</h3>
+    </a>
+    <div class="capture-byline">
+      {% if item.tags %}<a class="card-tag" href="{{ item.tags[0].url }}">{{ item.tags[0].name }}</a>{% endif %}
+      <time datetime="{{ item.timestamp }}">{{ item.date }}</time>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

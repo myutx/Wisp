@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "cards.html" import grid %}
+{% block title %}{{ item.title }} · Wisp{% endblock %}
+{% block metadata %}
+  {% if unlisted %}<meta name="robots" content="noindex, nofollow">{% endif %}
+  <meta property="og:site_name" content="Wisp">
+  <meta property="og:type" content="{% if item.video %}video.other{% else %}website{% endif %}">
+  <meta property="og:title" content="{{ item.title }}">
+  <meta property="og:url" content="{{ watch_url }}">
+  <meta property="og:image" content="{{ thumbnail_url }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="{{ watch_url }}">
+{% endblock %}
+{% block content %}
+<article class="watch">
+  <a class="back-link" href="/">← All captures</a>
+  <div class="viewer">
+    {% if item.video %}
+    <video src="{{ media_url }}" poster="{{ thumbnail_url }}" controls playsinline preload="metadata" aria-label="{{ item.title }}"></video>
+    {% else %}
+    <img src="{{ media_url }}" alt="{{ item.title }}">
+    {% endif %}
+  </div>
+  <header class="watch-meta">
+    <div>
+      <h1>{{ item.title }}</h1>
+      <div class="watch-details">
+        <span>{% if item.video %}Clip{% else %}Screenshot{% endif %}</span>
+        <time datetime="{{ item.timestamp }}">{{ item.date }}</time>
+        {% if unlisted %}<span class="unlisted">Unlisted</span>{% endif %}
+      </div>
+      {% if item.tags %}
+      <ul class="tags watch-tags" role="list" aria-label="Capture tags">
+        {% for tag in item.tags %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    <a class="dl-button" data-variant="secondary" href="/download/{{ item.id }}"><span aria-hidden="true">↓</span> Download</a>
+  </header>
+</article>
+{% if related %}
+<section class="related" aria-labelledby="related-title">
+  <div class="section-heading"><h2 id="related-title">Related captures</h2></div>
+  {{ grid(related) }}
+</section>
+{% endif %}
+{% endblock %}

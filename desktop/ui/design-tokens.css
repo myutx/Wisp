@@ -1,0 +1,326 @@
+/*
+ * Universal Design Language — proposed starter tokens, v1.0
+ *
+ * These values are a new synthesis. They are NOT extracted brand tokens from
+ * Vercel, Raycast, Resend, Linear, Unkey, Railway, Dub, Supabase, Neon, Cursor,
+ * or Cal.com. Primary direction: Vercel, Raycast, Resend, and Linear.
+ * Small primitives are examples, not a complete UI library or accessibility audit.
+ * No external fonts, universal resets, or JavaScript are required by this file.
+ *
+ * THEME
+ *   <html>                    follows the system preference
+ *   <html data-theme="light"> forces light
+ *   <html data-theme="dark">  forces dark
+ *   data-theme="system"      also follows the system at the document root
+ *   An explicit theme may also be placed on a subtree.
+ *
+ * COLOR ROLES
+ *   --dl-separator: optional/decorative grouping only; low contrast is intentional.
+ *   --dl-boundary: a visible control edge when its shape identifies the control.
+ *   --dl-text-muted: supporting text, never a reduced-opacity text substitute.
+ *   Status colors need a text label or icon as well; color alone is insufficient.
+ *   Recheck contrast after overriding tokens, changing surfaces, or adding opacity.
+ *
+ * SIZING
+ *   Numeric token suffixes are design-unit names (16px root reference).
+ *   Values use rem so user font settings continue to affect sizing.
+ */
+
+:root {
+  --dl-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  --dl-font-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono",
+    monospace;
+  --dl-font-serif: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  /* Opt in to an editorial voice with: --dl-font-display: var(--dl-font-serif). */
+  --dl-font-display: var(--dl-font-sans);
+
+  --dl-space-4: 0.25rem;
+  --dl-space-8: 0.5rem;
+  --dl-space-12: 0.75rem;
+  --dl-space-16: 1rem;
+  --dl-space-24: 1.5rem;
+  --dl-space-32: 2rem;
+  --dl-space-48: 3rem;
+  --dl-space-64: 4rem;
+  --dl-space-96: 6rem;
+  --dl-space-128: 8rem;
+
+  --dl-radius-4: 0.25rem;
+  --dl-radius-6: 0.375rem;
+  --dl-radius-8: 0.5rem;
+  --dl-radius-12: 0.75rem;
+  --dl-radius-16: 1rem;
+  --dl-radius-pill: 999rem;
+
+  --dl-control-32: 2rem;
+  --dl-control-36: 2.25rem;
+  --dl-control-40: 2.5rem;
+  --dl-control-44: 2.75rem;
+  --dl-control-48: 3rem;
+
+  --dl-width-reading: 65ch;
+  --dl-width-form: 40rem;
+  --dl-width-site: 75rem;
+
+  --dl-duration-fast: 120ms;
+  --dl-duration-base: 180ms;
+  --dl-duration-panel: 280ms;
+  --dl-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --dl-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --dl-focus-width: 2px;
+  --dl-focus-offset: 3px;
+}
+
+/* Light is the fallback when no system preference can be determined. */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --dl-canvas: #f8f9fa;
+  --dl-surface: #ffffff;
+  --dl-raised: #f0f2f5;
+  --dl-hover: #e8ebef;
+
+  --dl-text: #171a1f;
+  --dl-text-secondary: #48515e;
+  --dl-text-muted: #5e6977;
+  --dl-separator: #dde1e7;
+  --dl-boundary: #7a8492;
+
+  --dl-action: #20242b;
+  --dl-action-hover: #373e48;
+  --dl-on-action: #ffffff;
+
+  --dl-accent: #005fcc;
+  --dl-accent-soft: #e8f1ff;
+  --dl-focus: #005fcc;
+
+  --dl-success: #126a42;
+  --dl-success-soft: #e2f3e8;
+  --dl-warning: #825000;
+  --dl-warning-soft: #fff0cc;
+  --dl-danger: #ac242b;
+  --dl-danger-soft: #fde7e8;
+}
+
+/* Explicit selections are excluded from this automatic fallback. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+    --dl-canvas: #0b0c0e;
+    --dl-surface: #121417;
+    --dl-raised: #1b1e23;
+    --dl-hover: #252930;
+
+    --dl-text: #f5f6f7;
+    --dl-text-secondary: #c1c7d0;
+    --dl-text-muted: #98a1af;
+    --dl-separator: #2c323b;
+    --dl-boundary: #697485;
+
+    --dl-action: #eef0f3;
+    --dl-action-hover: #ffffff;
+    --dl-on-action: #16181d;
+
+    --dl-accent: #70b7ff;
+    --dl-accent-soft: #10243a;
+    --dl-focus: #70b7ff;
+
+    --dl-success: #77e0ad;
+    --dl-success-soft: #143327;
+    --dl-warning: #ffd479;
+    --dl-warning-soft: #392b13;
+    --dl-danger: #ffa3a3;
+    --dl-danger-soft: #401e23;
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --dl-canvas: #0b0c0e;
+  --dl-surface: #121417;
+  --dl-raised: #1b1e23;
+  --dl-hover: #252930;
+
+  --dl-text: #f5f6f7;
+  --dl-text-secondary: #c1c7d0;
+  --dl-text-muted: #98a1af;
+  --dl-separator: #2c323b;
+  --dl-boundary: #697485;
+
+  --dl-action: #eef0f3;
+  --dl-action-hover: #ffffff;
+  --dl-on-action: #16181d;
+
+  --dl-accent: #70b7ff;
+  --dl-accent-soft: #10243a;
+  --dl-focus: #70b7ff;
+
+  --dl-success: #77e0ad;
+  --dl-success-soft: #143327;
+  --dl-warning: #ffd479;
+  --dl-warning-soft: #392b13;
+  --dl-danger: #ffa3a3;
+  --dl-danger-soft: #401e23;
+}
+
+/*
+ * OPTIONAL PRIMITIVES
+ * Apply the canvas/text/font tokens to your own app root, if desired.
+ * Example: .app { background:var(--dl-canvas); color:var(--dl-text);
+ *                 font-family:var(--dl-font-sans); }
+ * Use semantic HTML, associated labels, and real button/link behavior.
+ */
+
+.dl-container {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: var(--dl-width-site);
+  margin-inline: auto;
+  padding-inline: clamp(var(--dl-space-16), 4vw, var(--dl-space-32));
+}
+
+.dl-panel {
+  box-sizing: border-box;
+  padding: var(--dl-space-24);
+  border: 1px solid var(--dl-separator);
+  border-radius: var(--dl-radius-12);
+  background: var(--dl-surface);
+  color: var(--dl-text);
+}
+
+.dl-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dl-space-8);
+  min-block-size: var(--dl-control-40);
+  padding: var(--dl-space-8) var(--dl-space-16);
+  border: 1px solid transparent;
+  border-radius: var(--dl-radius-8);
+  background: var(--dl-action);
+  color: var(--dl-on-action);
+  font-family: var(--dl-font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dl-duration-fast) var(--dl-ease-standard);
+}
+
+.dl-button[data-variant="secondary"] {
+  border-color: var(--dl-boundary);
+  background: var(--dl-surface);
+  color: var(--dl-text);
+}
+
+/* Gate hover decoration so touch does not depend on a hover state. */
+@media (hover: hover) {
+  .dl-button:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dl-action-hover);
+  }
+
+  .dl-button[data-variant="secondary"]:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--dl-hover);
+  }
+}
+
+/*
+ * Native disabled controls prevent activation. For aria-disabled on links or
+ * custom widgets, the application must prevent activation itself.
+ * State uses explicit colors rather than fading required text with opacity.
+ */
+.dl-button:disabled,
+.dl-button[aria-disabled="true"] {
+  border-color: var(--dl-boundary);
+  border-style: dashed;
+  background: var(--dl-raised);
+  color: var(--dl-text-muted);
+  cursor: not-allowed;
+}
+
+/* Input/textarea primitive. Keep the visible label outside the field. */
+.dl-field {
+  box-sizing: border-box;
+  display: block;
+  inline-size: 100%;
+  min-block-size: var(--dl-control-40);
+  padding: var(--dl-space-8) var(--dl-space-12);
+  border: 1px solid var(--dl-boundary);
+  border-radius: var(--dl-radius-8);
+  background: var(--dl-surface);
+  color: var(--dl-text);
+  font-family: var(--dl-font-sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  caret-color: var(--dl-accent);
+}
+
+.dl-field::placeholder {
+  color: var(--dl-text-muted);
+  opacity: 1;
+}
+
+.dl-field:disabled {
+  background: var(--dl-raised);
+  color: var(--dl-text-muted);
+  cursor: not-allowed;
+}
+
+.dl-field[aria-invalid="true"] {
+  border-color: var(--dl-danger);
+  /* Supply an associated, specific error message via aria-describedby. */
+}
+
+textarea.dl-field {
+  min-block-size: 8rem;
+  resize: vertical;
+}
+
+.dl-button:focus-visible,
+.dl-field:focus-visible {
+  outline: var(--dl-focus-width) solid var(--dl-focus);
+  outline-offset: var(--dl-focus-offset);
+}
+
+/*
+ * Target size is distinct from visible size. These primitives use larger visible
+ * controls on coarse-pointer devices. Other app targets need their own treatment.
+ */
+@media (any-pointer: coarse) {
+  .dl-button,
+  .dl-field {
+    min-block-size: max(44px, var(--dl-control-44));
+    min-inline-size: max(44px, var(--dl-control-44));
+  }
+
+  .dl-field {
+    font-size: max(16px, 1rem);
+  }
+}
+
+/* Only motion that consumes these tokens is affected; no global animation reset. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dl-duration-fast: 0ms;
+    --dl-duration-base: 0ms;
+    --dl-duration-panel: 0ms;
+  }
+}
+
+/* Preserve identifiable control edges and focus in forced-color environments. */
+@media (forced-colors: active) {
+  .dl-button,
+  .dl-field {
+    border-color: ButtonText;
+  }
+
+  .dl-button:focus-visible,
+  .dl-field:focus-visible {
+    outline-color: Highlight;
+  }
+}

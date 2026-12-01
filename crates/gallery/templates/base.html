@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Wisp · Capture gallery{% endblock %}</title>
+  <meta name="theme-color" content="#0c0f10">
+  <link rel="stylesheet" href="/assets/design-tokens.css">
+  <link rel="stylesheet" href="/assets/gallery.css">
+  {% block metadata %}{% endblock %}
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a class="wordmark" href="/" aria-label="Wisp gallery"><span class="brandmark" aria-hidden="true"></span> Wisp</a>
+      <nav aria-label="Main navigation"><a href="/" {% block gallery_current %}{% endblock %}>Gallery</a></nav>
+    </div>
+  </header>
+  <main id="content" class="frame">{% block content %}{% endblock %}</main>
+  <footer class="frame site-footer"><span>Wisp</span><a href="/">Browse captures <span aria-hidden="true">↗</span></a></footer>
+</body>
+</html>

@@ -1,0 +1,18 @@
+[Unit]
+Description=Wisp SFTP publishing endpoint
+ConditionPathIsDirectory=%h/.local/share/wisp/data/staging
+ConditionPathIsDirectory=%h/.local/share/wisp/data/published
+
+[Service]
+Environment=WISP_SFTP_BIND=127.0.0.1:2222
+Environment=PYTHONPATH=%h/.local/share/wisp/lib/sftp-python
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-%h/.config/wisp/sftp.env
+ExecStart=/usr/bin/python3 %h/.local/share/wisp/bin/wisp-sftp.py --bind=${WISP_SFTP_BIND} --data=%h/.local/share/wisp/data --publisher-key=%h/.local/share/wisp/sftp/authorized.pub --host-key=%h/.local/share/wisp/sftp/host-key
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=default.target

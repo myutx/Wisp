@@ -1,0 +1,454 @@
+mod catalog;
+mod media;
+mod publish;
+mod sftp;
+
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard},
+    time::{Duration, Instant},
+};
+
+use anyhow::{anyhow, ensure, Context, Result};
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+use chrono::{DateTime, Utc};
+use fs2::FileExt;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use url::Url;
+use uuid::Uuid;
+use walkdir::WalkDir;
+use wisp_common::{clean_tag, clean_tags, clean_title, valid_id, Format, Visibility};
+
+use catalog::{Capture, Folder};
+pub use media::Preview;
+pub use publish::{Action, Progress};
+
+pub struct Publisher {
+    db: Mutex<Connection>,
+    token: RwLock<Option<String>>,
+    password_attempt: Mutex<Option<Instant>>,
+    active: Mutex<HashSet<String>>,
+    cache: PathBuf,
+    thumbnails: Mutex<()>,
+    scan: Mutex<()>,
+    _instance: File,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SshSettings {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub key_path: String,
+    pub fingerprint: String,
+    pub public_url: String,
+}
+
+impl SshSettings {
+    fn normalized(mut self) -> Result<Self> {
+        self.host = self.host.trim().trim_start_matches('[').trim_end_matches(']').to_owned();
+        self.user = self.user.trim().to_owned();
+        self.fingerprint = self.fingerprint.trim().to_owned();
+        let url = Url::parse(self.public_url.trim()).context("Enter your public gallery origin")?;
+        ensure!(
+            url.has_host() && url.username().is_empty() && url.password().is_none()
+                && url.path() == "/" && url.query().is_none() && url.fragment().is_none(),
+            "Use an origin such as https://clips.example.com without a path"
+        );
+        let local_host = match url.host() {
+            Some(url::Host::Ipv4(address)) => address.is_private() || address.is_loopback(),
+            Some(url::Host::Ipv6(address)) => address.is_loopback(),
+            Some(url::Host::Domain("localhost")) => true,
+            _ => false,
+        };
+        ensure!(
+            url.scheme() == "https" || (url.scheme() == "http" && local_host),
+            "Use HTTPS or an HTTP address on your local network"
+        );
+        self.public_url = url.origin().ascii_serialization();
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.port > 0 && !self.host.is_empty() && self.host.len() <= 253
+                && (self.host.parse::<std::net::IpAddr>().is_ok()
+                    || self.host.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))),
+            "Enter the hosting laptop's LAN IP or hostname and its SSH port"
+        );
+        ensure!(
+            !self.user.is_empty() && self.user.len() <= 64
+                && self.user.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')),
+            "Enter the dedicated SFTP account name"
+        );
+        let hash = self.fingerprint.strip_prefix("SHA256:").and_then(|data| STANDARD_NO_PAD.decode(data).ok());
+        ensure!(hash.is_some_and(|hash| hash.len() == 32), "Enter the server's SHA256 SSH fingerprint");
+        ensure!(Path::new(&self.key_path).is_absolute(), "Choose the publisher's SSH private key");
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+pub struct OwnerStatus {
+    pub initialized: bool,
+    pub unlocked: bool,
+}
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    pub token: String,
+    pub items: Vec<CaptureView>,
+    pub folders: Vec<Folder>,
+    pub host: Option<SshSettings>,
+}
+
+#[derive(Serialize)]
+pub struct CaptureView {
+    id: String,
+    filename: String,
+    title: String,
+    tags: Vec<String>,
+    extra_tags: Vec<String>,
+    game: Option<String>,
+    game_override: Option<String>,
+    game_hint: Option<String>,
+    hint_source: Option<&'static str>,
+    captured_at: DateTime<Utc>,
+    video: bool,
+    trashed: bool,
+    visible: Option<Visibility>,
+    link: Option<String>,
+    pending: Option<Action>,
+    error: Option<String>,
+    needs_cleanup: bool,
+    cleanup_error: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Edit {
+    pub title: String,
+    pub game: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Default, Serialize)]
+pub struct ScanResult {
+    pub discovered: usize,
+    pub skipped: usize,
+    pub unavailable_folders: usize,
+}
+
+#[derive(Serialize)]
+pub struct Details {
+    pub video: bool,
+    pub duration_seconds: f64,
+}
+
+pub fn new_id() -> String { Uuid::new_v4().simple().to_string() }
+
+impl Publisher {
+    pub fn open(data: &Path) -> Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(data)?;
+            fs::set_permissions(data, fs::Permissions::from_mode(0o700))?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir_all(data)?;
+
+        let instance = OpenOptions::new().create(true).truncate(false).read(true).write(true)
+            .open(data.join("publisher.lock"))?;
+        FileExt::try_lock_exclusive(&instance).context("Wisp is already running for this profile")?;
+        let db = Connection::open(data.join("catalog.sqlite3"))?;
+        catalog::init(&db)?;
+        let cache = data.join("thumbnails");
+        fs::create_dir_all(&cache)?;
+        Ok(Self {
+            db: Mutex::new(db),
+            token: RwLock::new(None),
+            password_attempt: Mutex::new(None),
+            active: Mutex::new(HashSet::new()),
+            cache,
+            thumbnails: Mutex::new(()),
+            scan: Mutex::new(()),
+            _instance: instance,
+        })
+    }
+
+    pub fn status(&self) -> Result<OwnerStatus> {
+        let unlocked = self.token.read().map_err(|_| anyhow!("Owner lock unavailable"))?.is_some();
+        let initialized = catalog::setting(&*self.db()?, "owner")?.is_some();
+        Ok(OwnerStatus { initialized, unlocked })
+    }
+
+    pub fn create_owner(&self, password: &str) -> Result<()> {
+        ensure!(password.chars().count() >= 12 && password.len() <= 1024, "Use a password with at least 12 characters");
+        let mut token = self.token.write().map_err(|_| anyhow!("Owner lock unavailable"))?;
+        let db = self.db()?;
+        ensure!(catalog::setting(&db, "owner")?.is_none(), "This profile already has an owner");
+        let salt = SaltString::encode_b64(Uuid::new_v4().as_bytes()).map_err(|_| anyhow!("Could not create an owner salt"))?;
+        let hash = Argon2::default().hash_password(password.as_bytes(), &salt)
+            .map_err(|_| anyhow!("Could not protect the owner password"))?.to_string();
+        catalog::set_setting(&db, "owner", &hash)?;
+        *token = Some(new_id());
+        Ok(())
+    }
+
+    pub fn unlock(&self, password: &str) -> Result<()> {
+        ensure!(password.len() <= 1024, "Incorrect password");
+        let mut attempt = self.password_attempt.lock().map_err(|_| anyhow!("Owner lock unavailable"))?;
+        ensure!(!attempt.is_some_and(|time| time.elapsed() < Duration::from_secs(1)), "Wait a moment before trying again");
+        *attempt = Some(Instant::now());
+        let hash = catalog::setting(&*self.db()?, "owner")?.context("Create the owner account first")?;
+        let hash = PasswordHash::new(&hash).map_err(|_| anyhow!("The stored owner password hash is unreadable"))?;
+        Argon2::default().verify_password(password.as_bytes(), &hash).map_err(|_| anyhow!("Incorrect password"))?;
+        let mut token = self.token.write().map_err(|_| anyhow!("Owner lock unavailable"))?;
+        *token = Some(new_id());
+        *attempt = None;
+        Ok(())
+    }
+
+    pub fn lock(&self) -> Result<()> {
+        let mut token = self.token.write().map_err(|_| anyhow!("Owner lock unavailable"))?;
+        *token = None;
+        Ok(())
+    }
+
+    pub fn owner_token(&self) -> Result<String> {
+        self.require()?.as_ref().cloned().context("Unlock Wisp first")
+    }
+
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        let owner = self.require()?;
+        let db = self.db()?;
+        let folders = catalog::folders(&db)?;
+        let host = catalog::connection(&db)?;
+        let mut items = Vec::new();
+        for item in catalog::all(&db)? {
+            let (hint, hint_source) = catalog::game_hint(&item, &folders);
+            let live = item.publication.live.as_ref();
+            let tags = self.effective_tags(&item, &folders)?;
+            items.push(CaptureView {
+                id: item.id,
+                filename: item.path.file_name().and_then(|name| name.to_str()).unwrap_or("Capture").to_owned(),
+                title: item.title,
+                tags,
+                extra_tags: item.tags,
+                game: item.game_override.clone().or_else(|| hint.clone()),
+                game_override: item.game_override,
+                game_hint: hint,
+                hint_source,
+                captured_at: item.captured_at,
+                video: Format::from_path(&item.path) == Some(Format::Mp4),
+                trashed: item.trashed,
+                visible: live.map(|live| live.manifest.visibility),
+                link: live.map(|live| format!("{}/watch/{}", live.host.public_url, live.manifest.share_id)),
+                pending: item.publication.pending.as_ref().map(|job| job.action),
+                error: item.publication.error.clone(),
+                needs_cleanup: !item.publication.cleanup.is_empty(),
+                cleanup_error: item.publication.cleanup.iter().find_map(|entry| entry.error.clone()),
+            });
+        }
+        Ok(Snapshot { token: owner.as_ref().cloned().context("Unlock Wisp first")?, items, folders, host })
+    }
+
+    pub fn add_files(&self, token: &str, files: Vec<PathBuf>) -> Result<ScanResult> {
+        let _owner = self.require_token(token)?;
+        let mut result = ScanResult::default();
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        for path in files {
+            match catalog::insert(&tx, &path, true) {
+                Ok(()) => result.discovered += 1,
+                Err(_) => result.skipped += 1,
+            }
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub fn add_folder(&self, token: &str, folder: PathBuf) -> Result<()> {
+        let _owner = self.require_token(token)?;
+        catalog::add_folder(&*self.db()?, folder)
+    }
+
+    pub fn set_folder_game(&self, id: &str, game: &str) -> Result<()> {
+        let _owner = self.require()?;
+        let game = optional_tag(game)?;
+        catalog::folder_rule(&*self.db()?, id, game.as_deref())
+    }
+
+    pub fn remove_folder(&self, id: &str) -> Result<()> {
+        let _owner = self.require()?;
+        catalog::remove_folder(&*self.db()?, id)
+    }
+
+    pub fn scan(&self) -> Result<ScanResult> {
+        let token = self.owner_token()?;
+        let Ok(_scan) = self.scan.try_lock() else { return Ok(ScanResult::default()) };
+        let folders = catalog::folders(&*self.db()?)?;
+        let mut result = ScanResult::default();
+        let mut paths = HashSet::new();
+        for folder in &folders {
+            let root = Path::new(&folder.path);
+            if dunce::canonicalize(root).ok().as_deref() != Some(root) || !root.is_dir() {
+                result.unavailable_folders += 1;
+                continue;
+            }
+            for entry in WalkDir::new(root).follow_links(false).follow_root_links(false) {
+                match entry {
+                    Ok(entry) if entry.file_type().is_file() && Format::from_path(entry.path()).is_some() => {
+                        paths.insert(entry.into_path());
+                    }
+                    Err(_) => result.skipped += 1,
+                    _ => {}
+                }
+            }
+        }
+        let _owner = self.require_token(&token)?;
+        let mut db = self.db()?;
+        let current = catalog::folders(&db)?;
+        let existing: HashSet<_> = catalog::all(&db)?.into_iter().map(|item| item.path).collect();
+        let tx = db.transaction()?;
+        for path in paths.difference(&existing) {
+            if !current.iter().any(|folder| path.starts_with(Path::new(&folder.path))) {
+                continue;
+            }
+            match catalog::insert(&tx, path, false) {
+                Ok(()) => result.discovered += 1,
+                Err(_) => result.skipped += 1,
+            }
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub fn edit(&self, id: &str, edit: Edit) -> Result<()> {
+        let _owner = self.require()?;
+        let title = clean_title(&edit.title)?;
+        let game = optional_tag(&edit.game)?;
+        let tags = clean_tags(&edit.tags)?;
+        ensure!(tags.len() <= 11, "Use at most 11 additional tags");
+        catalog::edit(&*self.db()?, id, &title, &tags, game.as_deref())
+    }
+
+    pub fn trash(&self, id: &str, trashed: bool) -> Result<()> {
+        let _owner = self.require()?;
+        catalog::set_trashed(&*self.db()?, id, trashed)
+    }
+
+    pub fn save_settings(&self, settings: SshSettings) -> Result<()> {
+        let _owner = self.require()?;
+        let settings = settings.normalized()?;
+        ensure!(Path::new(&settings.key_path).is_file(), "Choose a readable SSH private key file");
+        catalog::set_setting(&*self.db()?, "host", &serde_json::to_string(&settings)?)
+    }
+
+    pub fn inspect(&self, id: &str) -> Result<Details> {
+        let token = self.owner_token()?;
+        let path = self.source_path(id)?;
+        let source = media::Source::open(&path, false)?;
+        let _owner = self.require_token(&token)?;
+        Ok(Details { video: source.format.is_video(), duration_seconds: source.duration_seconds })
+    }
+
+    pub fn preview(&self, token: &str, id: &str, thumbnail: bool, range: Option<&str>, head: bool) -> Result<Preview> {
+        drop(self.require_token(token)?);
+        let path = self.source_path(id)?;
+        let (file, mime) = if thumbnail {
+            let source = media::Source::open(&path, false)?;
+            (self.open_thumbnail(&source, id, &path)?, "image/jpeg")
+        } else {
+            let format = Format::from_path(&path).context("Unsupported media format")?;
+            let file = File::open(path)?;
+            ensure!(file.metadata()?.is_file(), "The source is unavailable");
+            (file, format.content_type())
+        };
+        let response = media::response(file, mime, range, head)?;
+        let _owner = self.require_token(token)?;
+        Ok(response)
+    }
+
+    pub fn confirmed_link(&self, id: &str) -> Result<String> {
+        let _owner = self.require()?;
+        let item = catalog::get(&*self.db()?, id)?;
+        ensure!(item.publication.pending.is_none(), "Wait for the hosting change to be confirmed before copying");
+        let live = item.publication.live.context("This capture is private")?;
+        Ok(format!("{}/watch/{}", live.host.public_url, live.manifest.share_id))
+    }
+
+    fn source_path(&self, id: &str) -> Result<PathBuf> {
+        ensure!(valid_id(id), "Invalid capture ID");
+        let db = self.db()?;
+        let item = catalog::get(&db, id)?;
+        catalog::approved(&item, &catalog::folders(&db)?)
+    }
+
+    fn effective_tags(&self, item: &Capture, folders: &[Folder]) -> Result<Vec<String>> {
+        let hint = catalog::game_hint(item, folders).0;
+        let game = item.game_override.clone().or(hint);
+        let tags: Vec<_> = game.into_iter().chain(item.tags.iter().cloned()).collect();
+        clean_tags(&tags)
+    }
+
+    fn open_thumbnail(&self, source: &media::Source, id: &str, path: &Path) -> Result<File> {
+        ensure!(valid_id(id), "Invalid capture ID");
+        let _single_generator = self.thumbnails.lock().map_err(|_| anyhow!("Thumbnail generation unavailable"))?;
+        File::open(source.thumbnail(&self.cache, id, path)?).context("Open the generated thumbnail")
+    }
+
+    fn start_activity(&self, id: &str) -> Result<Activity<'_>> {
+        let owner = self.require()?;
+        let token = owner.as_ref().cloned().context("Unlock Wisp first")?;
+        ensure!(valid_id(id), "Invalid capture ID");
+        let mut active = self.active.lock().map_err(|_| anyhow!("Publisher activity lock unavailable"))?;
+        ensure!(active.insert(id.to_owned()), "A hosting change for this capture is already running");
+        Ok(Activity { owner: self, id: id.to_owned(), token })
+    }
+
+    fn require(&self) -> Result<RwLockReadGuard<'_, Option<String>>> {
+        let owner = self.token.read().map_err(|_| anyhow!("Owner lock unavailable"))?;
+        ensure!(owner.is_some(), "Unlock Wisp first");
+        Ok(owner)
+    }
+
+    fn require_token(&self, token: &str) -> Result<RwLockReadGuard<'_, Option<String>>> {
+        let owner = self.require()?;
+        ensure!(owner.as_deref() == Some(token), "Unlock Wisp again");
+        Ok(owner)
+    }
+
+    fn db(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.db.lock().map_err(|_| anyhow!("Publisher catalog unavailable"))
+    }
+}
+
+fn optional_tag(value: &str) -> Result<Option<String>> {
+    if value.trim().is_empty() { Ok(None) } else { clean_tag(value).map(Some) }
+}
+
+struct Activity<'a> {
+    owner: &'a Publisher,
+    id: String,
+    token: String,
+}
+
+impl Drop for Activity<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.owner.active.lock() {
+            active.remove(&self.id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

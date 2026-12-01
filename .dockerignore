@@ -1,0 +1,10 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/**
+!desktop/
+!desktop/**
+!web/
+!web/**
+!Dockerfile
