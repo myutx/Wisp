@@ -566,7 +566,7 @@ open_firewall() {
     run=("sudo firewall-cmd --permanent --add-port=$GALLERY_PORT/tcp --add-port=$SFTP_PORT/tcp"
       "sudo firewall-cmd --reload")
   else
-    return
+    return 0
   fi
   info "Your firewall ($description) may block other devices from reaching Wisp."
   if confirm "Allow devices on $NETWORK to reach Wisp? It may ask for your password." y; then
@@ -598,11 +598,13 @@ PY
 }
 
 print_code() {
-  local code
-  code=$(setup_code "$IP" "$SFTP_PORT" "$(host_fingerprint)" "$PUBLIC_URL")
+  local code fingerprint
+  fingerprint=$(host_fingerprint)
+  code=$(setup_code "$IP" "$SFTP_PORT" "$fingerprint" "$PUBLIC_URL")
   printf '\n%sWisp is ready.%s Open %s%s%s on any device on your network.\n' "$green$bold" "$reset" "$bold" "$PUBLIC_URL" "$reset"
   printf '\nLast step: in the Wisp app, open Settings, then Gallery connection, and paste this setup code:\n\n'
   printf '  %s%s%s\n\n' "$bold" "$code" "$reset"
+  printf 'Server fingerprint: %s\n\n' "$fingerprint"
   printf '%sLost it? Run this installer again with --code to print it.%s\n' "$dim" "$reset"
   printf '%sKeep this computer awake and connected so viewers can watch your clips.%s\n' "$dim" "$reset"
 }
