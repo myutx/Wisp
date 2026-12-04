@@ -30,6 +30,7 @@ sftp_port=""
 public_url_arg=""
 gallery_bin=""
 source_dir=""
+local_checkout=0
 
 if [ -t 1 ]; then
   bold=$'\033[1m' dim=$'\033[2m' red=$'\033[31m' green=$'\033[32m' yellow=$'\033[33m' cyan=$'\033[36m' reset=$'\033[0m'
@@ -51,7 +52,7 @@ Options:
   --gallery-port PORT          Gallery web port (default 8080)
   --sftp-port PORT             Upload port (default 2222)
   --public-url URL             Address viewers use, such as https://clips.example.com
-  --gallery-bin PATH           Use a prebuilt wisp-gallery binary instead of building one
+  --gallery-bin PATH           Use this wisp-gallery binary instead of downloading or building one
   --source DIR                 Use this Wisp checkout instead of downloading one
   --yes                        Accept the default answer to every question
   --code                       Print the setup code for an existing install and exit
@@ -335,6 +336,7 @@ locate_source() {
   if [ -n "$here" ] && [ -f "$here/deploy/wisp-sftp.py" ] && [ -f "$here/crates/gallery/Cargo.toml" ]; then
     SRC=$here
     TARGET_DIR="$SRC/target"
+    local_checkout=1
     ok "Using the Wisp files in $SRC"
     return
   fi
@@ -389,12 +391,53 @@ ensure_rust() {
   ok "Rust $(rustc --version | awk '{print $2}')"
 }
 
+# Fetch the latest release's gallery for this processor into the cache. Fails when there's none to use.
+download_gallery() {
+  local arch name url dir expected actual
+  arch=$(uname -m)
+  case "$arch" in
+    x86_64 | aarch64) ;;
+    *)
+      info "There's no prebuilt gallery for $arch processors."
+      return 1
+      ;;
+  esac
+  name="wisp-gallery-linux-$arch.tar.gz"
+  url="https://github.com/$REPO/releases/latest/download/$name"
+  dir="$CACHE_DIR/release"
+  rm -rf "$dir" && mkdir -p "$dir" || return 1
+  info "Downloading $url"
+  if ! fetch "$url" >"$dir/$name" 2>/dev/null || ! fetch "$url.sha256" >"$dir/$name.sha256" 2>/dev/null; then
+    warn "Couldn't download a prebuilt gallery."
+    return 1
+  fi
+  expected=$(awk 'NR == 1 {print $1}' "$dir/$name.sha256")
+  actual=$(sha256sum "$dir/$name" | awk '{print $1}')
+  if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+    warn "The downloaded gallery doesn't match its checksum, so it won't be used."
+    return 1
+  fi
+  if ! tar -xzf "$dir/$name" -C "$dir" wisp-gallery || [ ! -f "$dir/wisp-gallery" ]; then
+    warn "Couldn't unpack the prebuilt gallery."
+    return 1
+  fi
+  chmod 700 "$dir/wisp-gallery"
+  GALLERY_BIN="$dir/wisp-gallery"
+  ok "Downloaded the gallery"
+}
+
 build_gallery() {
   if [ -n "$gallery_bin" ]; then
     [ -x "$gallery_bin" ] || die "$gallery_bin isn't an executable file."
     GALLERY_BIN=$gallery_bin
     ok "Using the gallery at $GALLERY_BIN"
     return
+  fi
+  # Releases are built from master, so a checkout or another ref is built from its own source.
+  if ((!local_checkout)) && [ "$REF" = master ]; then
+    step "Downloading the gallery"
+    download_gallery && return
+    info "Building it on this computer instead."
   fi
   step "Building the gallery"
   ensure_rust

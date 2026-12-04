@@ -55,6 +55,10 @@ On Windows, run `cargo tauri build --bundles nsis` in the desktop directory. Loo
 
 For a portable Windows build, extract the full archive and run `wisp.exe` with `WebView2Loader.dll` alongside it. The publisher needs the WebView2 Runtime and FFmpeg and FFprobe on PATH. [WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#files-to-ship-with-the-app)
 
+## Releases
+
+Push a tag that starts with `v`, such as `v0.1.0`, to publish a GitHub release. **Build Wisp packages** attaches the desktop bundles and static Linux galleries for x86_64 and aarch64, each gallery with a `.sha256` file. The [host installer](HOSTING.md#what-the-installer-does) downloads the gallery from the latest release, so keep those file names.
+
 ## Media playback
 
 The desktop app and the gallery share one player, `desktop/ui/video-player.js`, which adds Wisp's controls to the browser's native `<video>` element. The gallery serves the same file at `/assets/video-player.js`. Decoding comes from the WebView or browser: WebKitGTK with GStreamer on Linux, WebView2 on Windows, and the viewer's browser for the gallery.

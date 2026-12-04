@@ -3,6 +3,8 @@ name: Build Wisp packages
 on:
   workflow_dispatch:
   pull_request:
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -98,3 +100,75 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+  # Static musl builds, so one binary runs on any distribution. install-host.sh downloads these by name.
+  gallery-binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      ARCHIVE: wisp-gallery-linux-${{ matrix.arch }}.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch }}-unknown-linux-musl
+      - name: Build a static gallery
+        run: cargo build --release --locked -p wisp-gallery --target "$TARGET"
+      - name: Check that the gallery starts
+        run: |
+          mkdir -p "$RUNNER_TEMP/published"
+          WISP_PUBLISHED_DIR="$RUNNER_TEMP/published" WISP_PUBLIC_URL=http://127.0.0.1:8080 \
+            WISP_BIND=127.0.0.1:8080 "target/$TARGET/release/wisp-gallery" &
+          trap 'kill $!' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
+            --output /dev/null http://127.0.0.1:8080/healthz
+      - name: Package the gallery
+        run: |
+          mkdir package
+          cp "target/$TARGET/release/wisp-gallery" LICENSE package/
+          tar -czf "$ARCHIVE" -C package wisp-gallery LICENSE
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wisp-gallery-release-${{ matrix.arch }}
+          path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.ARCHIVE }}.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [gallery, gallery-binaries, desktop]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wisp-publisher-*
+          path: desktop-bundles
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wisp-gallery-release-*
+          path: release
+          merge-multiple: true
+      - name: Collect the release files
+        run: |
+          find desktop-bundles -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.exe' \) \
+            -exec cp {} release/ \;
+          ls -l release/*.deb release/*.AppImage release/*.exe \
+            release/wisp-gallery-linux-{x86_64,aarch64}.tar.gz{,.sha256}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Wisp $GITHUB_REF_NAME" --generate-notes

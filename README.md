@@ -15,7 +15,7 @@ Setup takes about 15 minutes. You need a Linux computer for the gallery on the s
 
 ### 1. Install the app
 
-On your gaming PC, download Wisp for Windows (`.exe`) or Linux (`.deb` or `.AppImage`) from the latest [Build Wisp packages](https://github.com/myutx/Wisp/actions/workflows/build.yml) run. Wisp also needs FFmpeg:
+On your gaming PC, download Wisp for Windows (`.exe`) or Linux (`.deb` or `.AppImage`) from the [latest release](https://github.com/myutx/Wisp/releases/latest). Wisp also needs FFmpeg:
 
 - Windows: run `winget install Gyan.FFmpeg` in a terminal, then restart Wisp.
 - Linux: install the `ffmpeg` package, for example `sudo apt install ffmpeg`.
@@ -31,7 +31,7 @@ Open Wisp, choose a password for your library, and choose **Add a capture folder
    curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash
    ~~~
 
-3. Paste your key when the installer asks for it, and press Enter to accept the suggested answers. The first install takes a few minutes while it builds the gallery.
+3. Paste your key when the installer asks for it, and press Enter to accept the suggested answers. It downloads a ready-made gallery. If it has to build one instead, the first install takes a few minutes.
 
 When it finishes, the installer prints a setup code that starts with `wisp-setup:`. It also shows the gallery's address, such as `http://192.168.1.50:8080`.
 

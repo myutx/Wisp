@@ -27,7 +27,9 @@ Every setup ends with the same values in Wisp under **Settings → Gallery conne
 
 The upload endpoint accepts only the `wisp-publisher` account with your publisher key. It can write only to the staging and published folders.
 
-To build the gallery, the installer uses Rust 1.88 or newer. If Rust is missing it offers to install it with [rustup](https://rustup.rs) for your user. Building needs about 1 GB of free space and a few minutes the first time. To skip the build, pass a prebuilt binary with `--gallery-bin`.
+The installer downloads the gallery for x86_64 or aarch64 from the [latest release](https://github.com/myutx/Wisp/releases/latest) and checks its SHA-256 checksum. To use your own binary instead, pass `--gallery-bin`.
+
+The installer builds the gallery itself if there's no release for your computer, or if the download or checksum check fails. It also builds when you run it from a checkout, pass `--source`, or set `WISP_REF` to something other than `master`. Building uses Rust 1.88 or newer. If Rust is missing it offers to install it with [rustup](https://rustup.rs) for your user. A build needs about 1 GB of free space and a few minutes the first time.
 
 The installer requires systemd, Python 3.10 or newer with pip, and `ssh-keygen`. It offers to install anything missing with apt, dnf, pacman, or zypper.
 
@@ -45,8 +47,8 @@ curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-ho
 | `--ip ADDRESS` | Address to listen on, instead of the detected one |
 | `--gallery-port PORT`, `--sftp-port PORT` | Ports, instead of 8080 and 2222 |
 | `--public-url URL` | Address in share links, such as `https://clips.example.com` |
-| `--gallery-bin PATH` | Use a prebuilt `wisp-gallery` |
-| `--source DIR` | Use a local checkout instead of downloading Wisp |
+| `--gallery-bin PATH` | Use this `wisp-gallery` instead of downloading or building one |
+| `--source DIR` | Build from a local checkout instead of downloading Wisp |
 | `--yes` | Accept every default answer, for unattended installs |
 | `--code` | Print the setup code again |
 | `--uninstall` | Remove the services and programs. Published captures and keys stay in `~/.local/share/wisp`. |
