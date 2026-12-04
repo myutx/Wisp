@@ -14,7 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use wisp_common::{valid_id, Visibility};
 use wisp_publisher::{
-    ConnectionCheck, Details, Edit, Encoder, OwnerStatus, Progress, Publisher, PublisherKey, ScanResult, Snapshot,
+    ConnectionCheck, Details, Edit, Encoder, IconSearch, OwnerStatus, Progress, Publisher, PublisherKey, ScanResult, Snapshot,
     SshSettings, TranscodeOptions,
 };
 
@@ -139,6 +139,16 @@ async fn pick_game_icon(window: WebviewWindow, game: String) -> Ipc<bool> {
 #[tauri::command]
 async fn remove_game_icon(window: WebviewWindow, game: String) -> Ipc<()> {
     background(window, move |app| app.remove_game_icon(&game)).await
+}
+
+#[tauri::command]
+async fn find_game_icons(window: WebviewWindow) -> Ipc<IconSearch> {
+    background(window, |app| app.find_game_icons()).await
+}
+
+#[tauri::command]
+async fn find_game_icon(window: WebviewWindow, game: String) -> Ipc<bool> {
+    background(window, move |app| app.find_game_icon(&game)).await
 }
 
 #[tauri::command]
@@ -315,7 +325,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             owner_status, create_owner, unlock, lock, snapshot, scan, pick_folder, pick_files,
             pick_ssh_key, publisher_public_key, create_publisher_key, probe_fingerprint, test_connection,
-            pick_game_icon, remove_game_icon, folder_rule, remove_folder, save_settings, edit, trash,
+            pick_game_icon, remove_game_icon, find_game_icons, find_game_icon, folder_rule, remove_folder, save_settings, edit, trash,
             inspect, publish, transcode_capture, unpublish, retry, retry_cleanup, copy_link
         ])
         .run(tauri::generate_context!())

@@ -4,41 +4,64 @@ Wisp shares your game clips and screenshots from a gallery you host yourself.
 
 It has two parts:
 
-- **The Wisp app** runs on your gaming PC. It finds your recordings, lets you title and tag them, and publishes the ones you pick.
-- **The gallery** runs on another computer at home that stays on, like an old laptop or a mini PC. It holds the published copies and serves the website your friends open. Your gaming PC can be off.
+- **The Wisp app** runs on any Windows or Linux PC with your recordings. It finds them, lets you title and tag them, and publishes the ones you pick.
+- **The gallery** is the website your friends open. It holds the published copies and can run on the same PC as the app, on another computer that stays on, or on a rented server (VPS).
 
-New captures start private. **Public** captures appear in the gallery. **Unlisted** captures work only through their link. Unpublishing takes the hosted copy offline. Trash is recoverable and never deletes the recording from its folder.
+Friends can watch whenever the gallery computer is on. New captures start private. **Public** captures appear in the gallery. **Unlisted** captures work only through their link. Unpublishing takes the hosted copy offline. Trash is recoverable and never deletes the recording from its folder.
 
 ## Get started
 
-Setup takes about 15 minutes. You need a Linux computer for the gallery on the same network as your gaming PC. To host on Windows, with Docker, or on a server, see [other ways to host](docs/HOSTING.md).
+Setup takes about 15 minutes.
 
 ### 1. Install the app
 
-On your gaming PC, download Wisp for Windows (`.exe`) or Linux (`.deb` or `.AppImage`) from the [latest release](https://github.com/myutx/Wisp/releases/latest). Wisp also needs FFmpeg:
+Download Wisp for Windows (`.exe`) or Linux (`.deb` or `.AppImage`) from the [latest release](https://github.com/myutx/Wisp/releases/latest). Wisp also needs FFmpeg:
 
 - Windows: run `winget install Gyan.FFmpeg` in a terminal, then restart Wisp.
 - Linux: install the `ffmpeg` package, for example `sudo apt install ffmpeg`.
 
-Open Wisp, choose a password for your library, and choose **Add a capture folder** to add the folder your recorder saves clips to. New clips in that folder appear automatically.
+Open Wisp, choose a password for your library, and choose **Add a capture folder** to add the folder your recorder saves clips to. New clips in that folder appear automatically. Then open **Settings → Gallery connection**, choose **Create a key**, and choose **Copy key**. Your gallery's setup asks for it.
 
-### 2. Set up the gallery computer
+### 2. Choose where the gallery runs and who can open it
 
-1. In Wisp, open **Settings → Gallery connection** and choose **Create a key**. Then choose **Copy key**.
-2. On the gallery computer, open a terminal and run:
+| The gallery computer | Set it up with |
+| --- | --- |
+| Linux: this PC, another computer, or a VPS | [The installer](#3-set-up-the-gallery) |
+| Windows: this PC or another computer | [Docker](#3-set-up-the-gallery) |
 
-   ~~~sh
-   curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash
-   ~~~
+| Who watches | What you also need |
+| --- | --- |
+| People on your home or office network | Nothing |
+| Friends anywhere, from a computer at home | A domain (a free dynamic DNS name works) and ports 80 and 443 forwarded on your router |
+| Friends anywhere, from a VPS | A domain, and ports 80, 443 and 2222 open in the provider's firewall |
 
-3. Paste your key when the installer asks for it, and press Enter to accept the suggested answers. It downloads a ready-made gallery. If it has to build one instead, the first install takes a few minutes.
+With a domain, setup turns on HTTPS using [Caddy](https://caddyserver.com), which gets and renews the certificate by itself. Point a DNS A record for the domain at your public IP address (your router shows it) or at the VPS. Some home internet connections share one public address between customers (CGNAT), so port forwarding can't work; a VPS does.
 
-When it finishes, the installer prints a setup code that starts with `wisp-setup:`. It also shows the gallery's address, such as `http://192.168.1.50:8080`.
+### 3. Set up the gallery
 
-### 3. Connect Wisp to your gallery
+**With the installer (Linux).** On the gallery computer, open a terminal and run:
 
-1. Paste the setup code into step 3 of **Settings → Gallery connection**.
-2. Choose **Test connection**, then **Save connection**.
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash
+~~~
+
+Paste your key when it asks, then choose how friends will connect. It sets up everything for that choice and starts the gallery. On a new VPS, create a normal user and log in as them first, for example `adduser wisp && usermod -aG sudo wisp`, then `ssh wisp@your-server`.
+
+**With Docker (Windows, or any computer with Docker).** Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) on Windows, or [Docker Engine with Compose](https://docs.docker.com/engine/install/) on Linux. Get Wisp's source with Git, or download the ZIP from [GitHub](https://github.com/myutx/Wisp) and open a terminal in the unzipped folder instead of the first two lines:
+
+~~~sh
+git clone https://github.com/myutx/Wisp.git
+cd Wisp
+docker compose build
+docker compose run --rm setup
+docker compose up -d
+~~~
+
+Setup asks for your key and how friends will connect. With your own domain, start the gallery with `docker compose --profile https up -d` instead. The first build takes a few minutes.
+
+### 4. Connect Wisp to your gallery
+
+Setup prints a code that starts with `wisp-setup:`. Paste it into step 3 of **Settings → Gallery connection**, choose **Test connection**, then **Save connection**.
 
 To share a clip, open it, choose **Public** or **Unlisted**, and choose **Publish**. When it finishes, choose **Copy link**.
 
@@ -47,30 +70,37 @@ To share a clip, open it, choose **Public** or **Unlisted**, and choose **Publis
 - **Find clips:** captures are grouped by day. Filter by game in the sidebar, or press `/` to search titles and tags.
 - **Watch and edit:** click a clip to open it. Use the arrow keys to move between clips and **Esc** to close.
 - **Organize several clips:** press `X` or Ctrl-click to select clips. Shift-click selects a range. Then share, set a game, or trash them together.
-- **Game icons:** right-click a game in the sidebar and choose **Choose icon**.
-- **Previews:** hover a clip to preview it. The speaker button in the toolbar turns preview sound on or off. The gallery website has the same button.
+- **Game icons:** Wisp finds icons on Steam for games it recognizes by name. Right-click a game to choose your own image or search again. **Settings → Library and games** turns the search off; only game names are sent to Steam.
+- **Previews:** hover a clip to preview it. The line along the bottom shows how far it has played. The speaker button in the toolbar turns preview sound on or off. The gallery website has the same button.
 - **Zoom:** press Ctrl `+`, Ctrl `−`, or Ctrl `0`, or hold Ctrl and scroll.
-- **Settings:** press Ctrl `,`. **Keyboard shortcuts** lists every shortcut.
+- **Settings:** press Ctrl `,`.
+- **Keyboard shortcuts:** **Settings → Keyboard shortcuts** lists them all. Choose one to change it, then press the new keys. The keys above are the defaults.
 
 ## Troubleshooting
 
-**Test connection can't reach the host.** Check that both computers are on the same network and the gallery computer is awake. If its address changed, run the installer again and paste the new setup code. To keep the address from changing, reserve it for that computer in your router's settings.
+**Test connection can't reach the gallery.** Check that the gallery computer is on and that the address and upload port match the setup code. On your network, its address may have changed: run setup again and paste the new code. Reserving the address for that computer in your router's settings keeps it from changing.
 
-**Other devices can't open the gallery.** A firewall may block it. The installer opens ufw and firewalld for your network when you allow it. For other firewalls, allow TCP ports 8080 and 2222 from your network.
+**Friends can't open your domain.** Check the DNS record, then that ports 80 and 443 reach the gallery computer. Some routers can't open their own public address from inside your network, so test from a phone on mobile data.
 
-**Lost the setup code.** Run the installer with `--code` to print it again:
+**Other devices on your network can't open the gallery.** A firewall may block it. The installer opens ufw and firewalld when you allow it. For other firewalls, allow TCP ports 8080 and 2222.
+
+**Common commands:**
+
+| | Installer | Docker, in the Wisp folder |
+| --- | --- | --- |
+| Print the setup code again | Run the installer with `--code` | `docker compose run --rm setup code` |
+| Change how friends connect | Run the installer again | `docker compose run --rm setup`, then the command it prints |
+| Update | Run the installer again | `git pull`, then `docker compose up -d --build`. With a domain, add `--profile https` before `up` |
+| See the logs | `journalctl --user -u wisp-gallery -u wisp-sftp -n 50` | `docker compose logs` |
+| Remove | Run the installer with `--uninstall` | `docker compose --profile https down` |
+
+To pass an option to the installer, add it after `bash -s --`, for example:
 
 ~~~sh
 curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash -s -- --code
 ~~~
 
-**Something else.** Check the service logs on the gallery computer:
-
-~~~sh
-journalctl --user -u wisp-gallery -u wisp-sftp -n 50
-~~~
-
-To update the gallery, run the installer again. To remove it, add `--uninstall`. Your published captures stay in `~/.local/share/wisp` until you delete that folder.
+Removing keeps your published captures. Don't add `-v` to the Docker command unless you want to delete them permanently.
 
 ## Clips and formats
 
@@ -86,7 +116,7 @@ When you publish a video for the first time, open **Upload options** and enable 
 
 ## More
 
-- [Other ways to host the gallery](docs/HOSTING.md): what the installer does, sharing outside your network, Windows, Docker, and VPS hosting.
+- [Hosting guide](docs/HOSTING.md): what the installer and Docker set up, sharing with friends anywhere, your own web server, manual and Windows setups, and moving hosts.
 - [Build and test Wisp](docs/BUILDING.md)
 
 ## License

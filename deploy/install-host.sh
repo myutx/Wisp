@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Install the Wisp gallery and its upload endpoint on a Linux computer.
+# Install the Wisp gallery and its upload endpoint on a Linux computer: a PC you use,
+# another computer that stays on, or a VPS. It can set up HTTPS for your own domain.
 #
 # Run it in a terminal as your normal user (not root):
 #   curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash
 # Or from a checkout of the Wisp repository:
 #   bash deploy/install-host.sh
 #
-# Run it again at any time to update Wisp or change its address. Use --help for options.
+# Run it again at any time to update Wisp or change how it's shared. Use --help for options.
 
 set -euo pipefail
 
@@ -18,6 +19,7 @@ WISP_HOME="$HOME/.local/share/wisp"
 CONFIG_DIR="$HOME/.config/wisp"
 UNIT_DIR="$HOME/.config/systemd/user"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/wisp"
+CADDYFILE="${WISP_CADDYFILE:-/etc/caddy/Caddyfile}"
 ACCOUNT="wisp-publisher"
 
 mode=install
@@ -28,9 +30,16 @@ ip_arg=""
 gallery_port=""
 sftp_port=""
 public_url_arg=""
+access_arg=""
+domain_arg=""
+upload_host_arg=""
 gallery_bin=""
 source_dir=""
 local_checkout=0
+code_changed=0
+ACCESS=network
+DOMAIN=""
+PREVIOUS_ACCESS=""
 
 if [ -t 1 ]; then
   bold=$'\033[1m' dim=$'\033[2m' red=$'\033[31m' green=$'\033[32m' yellow=$'\033[33m' cyan=$'\033[36m' reset=$'\033[0m'
@@ -48,10 +57,15 @@ Usage: install-host.sh [options]
 Options:
   --key "ssh-ed25519 AAAA..."  Publisher key copied from Wisp (Settings, Gallery connection)
   --key-file PATH              Read the publisher key from a file
+  --access network|domain|server
+                               How friends open your gallery: only on your network, with
+                               your domain from a computer at home, or from a VPS or server
+  --domain NAME                Your domain, such as clips.example.com. Sets up HTTPS with Caddy
+  --upload-host HOST           Address the Wisp app sends uploads to (default: this computer)
   --ip ADDRESS                 This computer's address on your network (detected by default)
   --gallery-port PORT          Gallery web port (default 8080)
   --sftp-port PORT             Upload port (default 2222)
-  --public-url URL             Address viewers use, such as https://clips.example.com
+  --public-url URL             Address viewers use, if your own web server handles HTTPS
   --gallery-bin PATH           Use this wisp-gallery binary instead of downloading or building one
   --source DIR                 Use this Wisp checkout instead of downloading one
   --yes                        Accept the default answer to every question
@@ -77,6 +91,10 @@ have_tty() { (: </dev/tty) 2>/dev/null; }
 # Run a command that may ask for a password, reading from the terminal when there is one.
 with_tty() {
   if have_tty; then "$@" </dev/tty; else "$@"; fi
+}
+
+as_root() {
+  if [ "$(id -u)" -eq 0 ]; then "$@"; else with_tty sudo "$@"; fi
 }
 
 # Print a question on the terminal and echo the answer, or the default without a terminal.
@@ -167,13 +185,48 @@ valid_port() { [[ $1 =~ ^[0-9]+$ ]] && (($1 >= 1 && $1 <= 65535)); }
 
 port_in_use() { ss -Hltn "sport = :$1" 2>/dev/null | grep -q .; }
 
+valid_domain() {
+  ((${#1} <= 253)) && [[ $1 =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]]
+}
+
+clean_domain() {
+  local name=${1,,}
+  name=${name#http://}
+  name=${name#https://}
+  printf '%s' "${name%/}"
+}
+
+is_public_ip() {
+  [ -n "$1" ] && "$PYTHON" -c 'import ipaddress, sys; sys.exit(not ipaddress.ip_address(sys.argv[1]).is_global)' "$1" 2>/dev/null
+}
+
+detect_ip() {
+  local found
+  found=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
+  [ -n "$found" ] || found=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+  printf '%s' "$found"
+}
+
+# Whether a web address answers successfully.
+answers() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS -o /dev/null --max-time "$2" "$1" 2>/dev/null
+  else
+    wget -q -O /dev/null --timeout="$2" "$1" 2>/dev/null
+  fi
+}
+
 # ---------------------------------------------------------------------------
 
 check_system() {
   step "Checking this computer"
-  [ "$(uname -s)" = Linux ] || die "This installer runs on Linux." "For Windows or Docker hosts, follow docs/HOSTING.md in the Wisp repository."
+  [ "$(uname -s)" = Linux ] || die "This installer runs on Linux." "To host on Windows, or with Docker on any system, follow docs/HOSTING.md in the Wisp repository."
   if [ "$(id -u)" -eq 0 ]; then
-    die "Run this installer as your normal user, not as root or with sudo." "It asks for your password only when it needs to install a package."
+    die "Run this installer as a normal user, not as root or with sudo." \
+      "It asks for the password only when it needs to install a package or change system settings." \
+      "On a new Debian or Ubuntu server, create a user and log in as them:" \
+      "  adduser wisp && usermod -aG sudo wisp" \
+      "  ssh wisp@your-server"
   fi
   if ! ((assume_yes)) && ! have_tty; then
     die "This installer asks a few questions, so run it in a terminal." "To skip the questions, pass --yes and --key."
@@ -208,47 +261,145 @@ find_python() {
   return 1
 }
 
-choose_address() {
-  step "Choosing this computer's network address"
-  local detected previous
-  previous=$(env_value "$CONFIG_DIR/sftp.env" WISP_SFTP_BIND)
-  detected=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true)
-  [ -n "$detected" ] || detected=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
-  if [ -n "$ip_arg" ]; then
-    IP=$ip_arg
+# Sets ACCESS to network, domain (a computer at home with your domain) or server (a VPS), and DOMAIN.
+choose_access() {
+  step "Choosing how friends open your gallery"
+  local previous_url default=1 choice
+  PREVIOUS_ACCESS=$(env_value "$CONFIG_DIR/host.env" WISP_ACCESS)
+  previous_url=$(env_value "$CONFIG_DIR/gallery.env" WISP_PUBLIC_URL)
+  DETECTED_IP=$(detect_ip)
+  case "$PREVIOUS_ACCESS" in
+    domain) default=2 ;;
+    server) default=3 ;;
+    "") if is_public_ip "$DETECTED_IP"; then default=3; fi ;;
+  esac
+
+  if [ -n "$access_arg" ]; then
+    ACCESS=$access_arg
+  elif [ -n "$domain_arg" ]; then
+    if [ "$default" = 3 ]; then ACCESS=server; else ACCESS=domain; fi
+  elif [ -n "$public_url_arg" ] || { [ -z "$PREVIOUS_ACCESS" ] && [[ $previous_url == https://* ]]; }; then
+    ACCESS=network
+    ok "Your own web server handles HTTPS, so the installer leaves it alone"
+    info "To let the installer set up HTTPS instead, run it again with --access domain or --access server."
+    return
+  elif ((assume_yes)) || ! have_tty; then
+    case "$PREVIOUS_ACCESS" in domain | server) ACCESS=$PREVIOUS_ACCESS ;; *) ACCESS=network ;; esac
   else
-    info "Other devices reach Wisp at this address. It's usually 192.168.x.x or 10.x.x.x."
-    IP=$(ask "Address" "$detected")
+    info "1) Only devices on your home or office network"
+    info "2) Anyone, with your own domain: this computer is at home or in an office"
+    info "3) Anyone, with your own domain: this is a VPS or another server on the internet"
+    while :; do
+      choice=$(ask "Choose 1, 2 or 3" "$default")
+      case "$choice" in
+        1) ACCESS=network ;;
+        2) ACCESS=domain ;;
+        3) ACCESS=server ;;
+        *) warn "Answer 1, 2 or 3."; continue ;;
+      esac
+      break
+    done
   fi
-  [ -n "$IP" ] || die "Couldn't find this computer's network address." "Pass it with --ip, for example --ip 192.168.1.50."
-  ip -4 -o addr show 2>/dev/null | awk '{print $4}' | grep -q "^${IP//./\\.}/" ||
-    die "$IP isn't an address of this computer." "Check it with: ip -4 addr"
-  NETWORK=$("$PYTHON" -c 'import ipaddress, sys; print(ipaddress.ip_interface(sys.argv[1]).network)' \
-    "$(ip -4 -o addr show | awk '{print $4}' | grep "^${IP//./\\.}/" | head -n 1)")
-  if ! "$PYTHON" -c 'import ipaddress, sys; sys.exit(not ipaddress.ip_address(sys.argv[1]).is_private)' "$IP"; then
-    warn "$IP is a public address. Anyone on the internet who finds it can see your public captures."
-    confirm "Use it anyway?" n || die "Choose a private address with --ip."
+  if [ "$ACCESS" = domain ] && is_public_ip "$DETECTED_IP"; then
+    info "This computer has a public address, so Wisp sets it up like a server."
+    ACCESS=server
   fi
-  if [ -n "$previous" ] && [ "${previous%:*}" != "$IP" ]; then
-    warn "Wisp used ${previous%:*} before. You'll paste a new setup code into Wisp after this."
+  if [ "$ACCESS" = network ]; then
+    ok "Only your network opens the gallery"
+  else
+    choose_domain
   fi
-  ok "Using $IP on network $NETWORK"
-  info "${dim}Tip: reserve this address for this computer in your router so it doesn't change.${reset}"
+}
+
+choose_domain() {
+  local previous
+  previous=$(env_value "$CONFIG_DIR/host.env" WISP_DOMAIN)
+  if [ -n "$domain_arg" ]; then
+    DOMAIN=$(clean_domain "$domain_arg")
+    valid_domain "$DOMAIN" || die "$domain_arg isn't a domain." "Use one such as clips.example.com."
+  else
+    if [ -z "$previous" ] && { ((assume_yes)) || ! have_tty; }; then
+      die "Pass your domain with --domain, such as --domain clips.example.com."
+    fi
+    info "Use a domain or subdomain you control. A free dynamic DNS name works too."
+    while :; do
+      DOMAIN=$(clean_domain "$(ask "Domain for your gallery, such as clips.example.com" "$previous")")
+      valid_domain "$DOMAIN" && break
+      warn "That isn't a domain. Use one such as clips.example.com."
+    done
+  fi
+  if { port_in_use 80 || port_in_use 443; } && ! systemctl is-active --quiet caddy 2>/dev/null; then
+    die "Another web server already uses port 80 or 443." \
+      "To keep it, point it at the gallery yourself and run the installer with --public-url https://$DOMAIN instead."
+  fi
+  ok "Friends will open https://$DOMAIN"
+}
+
+# The subnet of one of this computer's addresses, such as 192.168.1.0/24.
+network_of() {
+  local entry
+  entry=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | grep "^${1//./\\.}/" | head -n 1 || true)
+  [ -n "$entry" ] || die "$1 isn't an address of this computer." "Check it with: ip -4 addr"
+  "$PYTHON" -c 'import ipaddress, sys; print(ipaddress.ip_interface(sys.argv[1]).network)' "$entry"
+}
+
+choose_address() {
+  step "Choosing addresses and ports"
+  local previous previous_host previous_url override=$upload_host_arg
+  previous=$(env_value "$CONFIG_DIR/sftp.env" WISP_SFTP_BIND)
+  previous_host=$(env_value "$CONFIG_DIR/host.env" WISP_CODE_HOST)
+  [ -n "$previous_host" ] || previous_host=${previous%:*}
+  previous_url=$(env_value "$CONFIG_DIR/gallery.env" WISP_PUBLIC_URL)
+  if [ -z "$override" ] && [ "$PREVIOUS_ACCESS" = "$ACCESS" ]; then
+    override=$(env_value "$CONFIG_DIR/host.env" WISP_UPLOAD_OVERRIDE)
+  fi
+
+  if [ "$ACCESS" = server ]; then
+    # Caddy faces the internet and proxies to the gallery here. Uploads arrive directly.
+    IP=${ip_arg:-$DETECTED_IP}
+    [ -z "$ip_arg" ] || network_of "$ip_arg" >/dev/null
+    GALLERY_ADDR=127.0.0.1
+    SFTP_ADDR=${ip_arg:-0.0.0.0}
+    UPLOAD_HOST=${override:-$DOMAIN}
+  else
+    if [ -n "$ip_arg" ]; then
+      IP=$ip_arg
+    else
+      info "Devices on your network reach Wisp at this address. It's usually 192.168.x.x or 10.x.x.x."
+      IP=$(ask "Address" "$DETECTED_IP")
+    fi
+    [ -n "$IP" ] || die "Couldn't find this computer's network address." "Pass it with --ip, for example --ip 192.168.1.50."
+    NETWORK=$(network_of "$IP")
+    if ! "$PYTHON" -c 'import ipaddress, sys; sys.exit(not ipaddress.ip_address(sys.argv[1]).is_private)' "$IP"; then
+      warn "$IP is a public address. Anyone on the internet who finds it can see your public captures."
+      confirm "Use it anyway?" n || die "Choose a private address with --ip, or run the installer with --access server."
+    fi
+    GALLERY_ADDR=$IP
+    SFTP_ADDR=$IP
+    UPLOAD_HOST=${override:-$IP}
+    ok "Using $IP on network $NETWORK"
+    info "${dim}Tip: reserve this address for this computer in your router so it doesn't change.${reset}"
+  fi
+  UPLOAD_OVERRIDE=$override
 
   GALLERY_PORT=$(pick_port "gallery" "$gallery_port" "$(env_value "$CONFIG_DIR/gallery.env" WISP_BIND)" 8080 wisp-gallery.service)
   SFTP_PORT=$(pick_port "upload" "$sftp_port" "$previous" 2222 wisp-sftp.service)
   [ "$GALLERY_PORT" != "$SFTP_PORT" ] || die "The gallery and upload ports must be different."
   ok "Gallery port $GALLERY_PORT, upload port $SFTP_PORT"
 
-  local previous_url
-  previous_url=$(env_value "$CONFIG_DIR/gallery.env" WISP_PUBLIC_URL)
-  if [ -n "$public_url_arg" ]; then
+  if [ -n "$DOMAIN" ]; then
+    PUBLIC_URL="https://$DOMAIN"
+  elif [ -n "$public_url_arg" ]; then
     PUBLIC_URL=${public_url_arg%/}
-  elif [[ $previous_url == https://* ]]; then
+  elif [[ $previous_url == https://* && $PREVIOUS_ACCESS != domain && $PREVIOUS_ACCESS != server ]]; then
     PUBLIC_URL=$previous_url
     info "Keeping your public gallery address $PUBLIC_URL"
   else
     PUBLIC_URL="http://$IP:$GALLERY_PORT"
+  fi
+  if [ -n "$previous" ] &&
+    { [ "$previous_host" != "$UPLOAD_HOST" ] || [ "${previous##*:}" != "$SFTP_PORT" ] || [ "$previous_url" != "$PUBLIC_URL" ]; }; then
+    code_changed=1
   fi
 }
 
@@ -292,7 +443,7 @@ read_publisher_key() {
   while :; do
     if [ -z "$key" ]; then
       ((assume_yes)) && die "Pass your publisher key with --key." "Copy it from Wisp: Settings, Gallery connection, step 1."
-      info "In the Wisp app on your gaming PC, open Settings, then Gallery connection."
+      info "In the Wisp app, open Settings, then Gallery connection."
       info "Create your publisher key, copy it, and paste it here. It starts with ssh-ed25519."
       key=$(ask "Publisher key")
     fi
@@ -487,8 +638,10 @@ install_files() {
 
   (
     umask 077
-    printf 'WISP_BIND=%s:%s\nWISP_PUBLIC_URL=%s\n' "$IP" "$GALLERY_PORT" "$PUBLIC_URL" >"$CONFIG_DIR/gallery.env"
-    printf 'WISP_SFTP_BIND=%s:%s\n' "$IP" "$SFTP_PORT" >"$CONFIG_DIR/sftp.env"
+    printf 'WISP_BIND=%s:%s\nWISP_PUBLIC_URL=%s\n' "$GALLERY_ADDR" "$GALLERY_PORT" "$PUBLIC_URL" >"$CONFIG_DIR/gallery.env"
+    printf 'WISP_SFTP_BIND=%s:%s\n' "$SFTP_ADDR" "$SFTP_PORT" >"$CONFIG_DIR/sftp.env"
+    printf 'WISP_ACCESS=%s\nWISP_DOMAIN=%s\nWISP_CODE_HOST=%s\nWISP_UPLOAD_OVERRIDE=%s\n' \
+      "$ACCESS" "$DOMAIN" "$UPLOAD_HOST" "$UPLOAD_OVERRIDE" >"$CONFIG_DIR/host.env"
   )
   install -m 644 "$SRC/deploy/wisp-gallery.service" "$UNIT_DIR/wisp-gallery.service"
   sed "s#/usr/bin/python3#$PYTHON#" "$SRC/deploy/wisp-sftp.service" >"$UNIT_DIR/wisp-sftp.service"
@@ -510,7 +663,7 @@ start_services() {
     sleep 0.5
   done
   gallery_healthy || service_failed wisp-gallery "The gallery didn't start."
-  ok "Gallery is running at http://$IP:$GALLERY_PORT"
+  ok "Gallery is running at http://$GALLERY_ADDR:$GALLERY_PORT"
   for tries in $(seq 1 30); do
     upload_healthy && break
     sleep 0.5
@@ -519,18 +672,97 @@ start_services() {
   ok "Uploads are accepted on port $SFTP_PORT"
 }
 
-gallery_healthy() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsS -o /dev/null --max-time 2 "http://$IP:$GALLERY_PORT/healthz" 2>/dev/null
-  else
-    wget -q -O /dev/null --timeout=2 "http://$IP:$GALLERY_PORT/healthz" 2>/dev/null
+gallery_healthy() { answers "http://$GALLERY_ADDR:$GALLERY_PORT/healthz" 2; }
+
+upload_healthy() {
+  local banner address=$SFTP_ADDR
+  [ "$address" != 0.0.0.0 ] || address=127.0.0.1
+  banner=$(timeout 2 bash -c 'exec 3<>"/dev/tcp/$0/$1" && head -c 4 <&3' "$address" "$SFTP_PORT" 2>/dev/null || true)
+  [ "$banner" = "SSH-" ]
+}
+
+# Writes Wisp's site into the Caddyfile, or removes it when SITE is empty, and keeps everything else.
+# Puts the previous file back and fails if Caddy rejects the result.
+update_caddyfile() {
+  local site=$1 upstream=${2-} work backup="$CADDYFILE.wisp-backup" existed=0 output
+  work=$(mktemp)
+  if [ -f "$CADDYFILE" ]; then
+    existed=1
+    sed '/^# >>> wisp/,/^# <<< wisp/d' "$CADDYFILE" >"$work"
+  fi
+  [ -z "$(tail -c 1 "$work")" ] || printf '\n' >>"$work"
+  if [ -n "$site" ]; then
+    printf '# >>> wisp: the Wisp installer replaces this block\n%s {\n\treverse_proxy %s\n}\n# <<< wisp\n' "$site" "$upstream" >>"$work"
+  fi
+  if ((existed)) && [ "$(cat "$work")" = "$(cat "$CADDYFILE")" ]; then
+    rm -f "$work"
+    return 0
+  fi
+  if ((existed)); then as_root cp -p "$CADDYFILE" "$backup" || return 1; fi
+  as_root install -D -m 644 "$work" "$CADDYFILE" || return 1
+  rm -f "$work"
+  if ! output=$(as_root caddy validate --config "$CADDYFILE" --adapter caddyfile 2>&1); then
+    printf '%s\n' "$output" | tail -n 5 >&2
+    if ((existed)); then as_root cp -p "$backup" "$CADDYFILE"; else as_root rm -f "$CADDYFILE"; fi
+    return 1
   fi
 }
 
-upload_healthy() {
-  local banner
-  banner=$(timeout 2 bash -c 'exec 3<>"/dev/tcp/$0/$1" && head -c 4 <&3' "$IP" "$SFTP_PORT" 2>/dev/null || true)
-  [ "$banner" = "SSH-" ]
+setup_https() {
+  step "Setting up HTTPS for $DOMAIN"
+  command -v caddy >/dev/null 2>&1 ||
+    need_package "Caddy, the web server that gets a certificate and serves your gallery over HTTPS" caddy caddy caddy caddy
+  update_caddyfile "$DOMAIN" "$GALLERY_ADDR:$GALLERY_PORT" ||
+    die "Caddy didn't accept Wisp's site, so $CADDYFILE was left as it was." \
+      "If it already has a site for $DOMAIN, remove that site and run the installer again." \
+      "Or add this yourself and use --public-url https://$DOMAIN instead:" \
+      "$DOMAIN {" "    reverse_proxy $GALLERY_ADDR:$GALLERY_PORT" "}"
+  { as_root systemctl enable --quiet caddy && as_root systemctl restart caddy; } ||
+    die "Caddy didn't start." "See why with: journalctl -u caddy -n 50"
+  ok "Caddy serves https://$DOMAIN"
+}
+
+remove_https() {
+  [ -f "$CADDYFILE" ] && grep -q '^# >>> wisp' "$CADDYFILE" || return 0
+  if update_caddyfile ""; then
+    as_root systemctl reload caddy 2>/dev/null || true
+    ok "Removed Wisp's site from Caddy, which stays installed"
+  else
+    warn "Couldn't update $CADDYFILE. Remove the lines from '# >>> wisp' to '# <<< wisp' yourself."
+  fi
+}
+
+configure_web() {
+  if [ -n "$DOMAIN" ]; then
+    setup_https
+  elif [[ $PREVIOUS_ACCESS == domain || $PREVIOUS_ACCESS == server ]]; then
+    step "Removing the HTTPS site"
+    remove_https
+  fi
+}
+
+check_https() {
+  step "Checking https://$DOMAIN"
+  info "Getting the certificate can take a minute."
+  local tries address="your public IP address"
+  for tries in $(seq 1 10); do
+    if answers "https://$DOMAIN/healthz" 5; then
+      ok "https://$DOMAIN works"
+      return
+    fi
+    sleep 3
+  done
+  warn "https://$DOMAIN doesn't answer from this computer yet. Check these:"
+  if [ "$ACCESS" = server ]; then
+    ! is_public_ip "$IP" || address=$IP
+    info "- A DNS A record points $DOMAIN to $address."
+    info "- Your provider's firewall allows TCP ports 80 and 443."
+  else
+    info "- A DNS A record points $DOMAIN to your public IP address, which your router shows."
+    info "- Your router forwards TCP ports 80 and 443 to $IP."
+    info "- Some routers can't open their own public address from inside. Try from a phone on mobile data."
+  fi
+  info "Caddy keeps trying. Its log: journalctl -u caddy -n 50"
 }
 
 service_failed() {
@@ -555,21 +787,33 @@ keep_running() {
 }
 
 open_firewall() {
-  local run=() description=""
-  [[ $IP != 127.* ]] || return 0
+  local run=() description="" question ports=""
+  [ -n "$DOMAIN" ] || [[ $IP != 127.* ]] || return 0
   if command -v ufw >/dev/null 2>&1 && grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf; then
     description="ufw"
-    run=("sudo ufw allow from $NETWORK to any port $GALLERY_PORT proto tcp comment Wisp-gallery"
-      "sudo ufw allow from $NETWORK to any port $SFTP_PORT proto tcp comment Wisp-uploads")
+    if [ "$ACCESS" = server ]; then
+      run=("sudo ufw allow $SFTP_PORT/tcp comment Wisp-uploads")
+    else
+      run=("sudo ufw allow from $NETWORK to any port $GALLERY_PORT proto tcp comment Wisp-gallery"
+        "sudo ufw allow from $NETWORK to any port $SFTP_PORT proto tcp comment Wisp-uploads")
+    fi
+    [ -z "$DOMAIN" ] || run+=("sudo ufw allow 80/tcp comment Wisp-https" "sudo ufw allow 443/tcp comment Wisp-https")
   elif command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
     description="firewalld"
-    run=("sudo firewall-cmd --permanent --add-port=$GALLERY_PORT/tcp --add-port=$SFTP_PORT/tcp"
-      "sudo firewall-cmd --reload")
+    [ "$ACCESS" = server ] || ports="--add-port=$GALLERY_PORT/tcp "
+    ports+="--add-port=$SFTP_PORT/tcp"
+    [ -z "$DOMAIN" ] || ports+=" --add-service=http --add-service=https"
+    run=("sudo firewall-cmd --permanent $ports" "sudo firewall-cmd --reload")
   else
     return 0
   fi
+  case "$ACCESS" in
+    server) question="Open ports 80, 443 and $SFTP_PORT for friends and uploads?" ;;
+    domain) question="Allow your network, and web visitors on ports 80 and 443, to reach Wisp?" ;;
+    *) question="Allow devices on $NETWORK to reach Wisp?" ;;
+  esac
   info "Your firewall ($description) may block other devices from reaching Wisp."
-  if confirm "Allow devices on $NETWORK to reach Wisp? It may ask for your password." y; then
+  if confirm "$question It may ask for your password." y; then
     local command
     for command in "${run[@]}"; do
       info "Running: $command"
@@ -580,7 +824,7 @@ open_firewall() {
         return
       }
     done
-    ok "Firewall allows Wisp on your network"
+    ok "Firewall allows Wisp"
   else
     info "To allow it later, run:"
     printf '      %s\n' "${run[@]}"
@@ -600,13 +844,28 @@ PY
 print_code() {
   local code fingerprint
   fingerprint=$(host_fingerprint)
-  code=$(setup_code "$IP" "$SFTP_PORT" "$fingerprint" "$PUBLIC_URL")
-  printf '\n%sWisp is ready.%s Open %s%s%s on any device on your network.\n' "$green$bold" "$reset" "$bold" "$PUBLIC_URL" "$reset"
+  code=$(setup_code "$UPLOAD_HOST" "$SFTP_PORT" "$fingerprint" "$PUBLIC_URL")
+  printf '\n%sWisp is ready.%s ' "$green$bold" "$reset"
+  if [ -n "$DOMAIN" ]; then
+    printf 'Friends can open %s%s%s from anywhere.\n' "$bold" "$PUBLIC_URL" "$reset"
+  elif [[ $PUBLIC_URL == https://* ]]; then
+    printf 'Your gallery address is %s%s%s.\n' "$bold" "$PUBLIC_URL" "$reset"
+  else
+    printf 'Open %s%s%s on any device on your network.\n' "$bold" "$PUBLIC_URL" "$reset"
+  fi
+  if [ "$ACCESS" = server ]; then
+    printf "Uploads use TCP port %s. Allow it in your provider's firewall too.\n" "$SFTP_PORT"
+  elif [ "$ACCESS" = domain ] && [ "$UPLOAD_HOST" = "$IP" ]; then
+    printf 'Uploads go to %s, so publish while your computer is on this network.\n' "$UPLOAD_HOST"
+  elif [ "$ACCESS" = domain ]; then
+    printf 'Uploads go to %s. Make sure TCP port %s reaches this computer from there.\n' "$UPLOAD_HOST" "$SFTP_PORT"
+  fi
   printf '\nLast step: in the Wisp app, open Settings, then Gallery connection, and paste this setup code:\n\n'
   printf '  %s%s%s\n\n' "$bold" "$code" "$reset"
   printf 'Server fingerprint: %s\n\n' "$fingerprint"
+  ((!code_changed)) || warn "The setup code changed since the last install. Paste the new one into Wisp."
   printf '%sLost it? Run this installer again with --code to print it.%s\n' "$dim" "$reset"
-  printf '%sKeep this computer awake and connected so viewers can watch your clips.%s\n' "$dim" "$reset"
+  printf '%sKeep this computer awake and connected so friends can watch your clips.%s\n' "$dim" "$reset"
 }
 
 show_existing_code() {
@@ -618,6 +877,11 @@ show_existing_code() {
   IP=${sftp_bind%:*}
   SFTP_PORT=${sftp_bind##*:}
   PUBLIC_URL=$(env_value "$CONFIG_DIR/gallery.env" WISP_PUBLIC_URL)
+  ACCESS=$(env_value "$CONFIG_DIR/host.env" WISP_ACCESS)
+  DOMAIN=$(env_value "$CONFIG_DIR/host.env" WISP_DOMAIN)
+  UPLOAD_HOST=$(env_value "$CONFIG_DIR/host.env" WISP_CODE_HOST)
+  [ -n "$UPLOAD_HOST" ] || UPLOAD_HOST=$IP
+  [ "$IP" != 0.0.0.0 ] || IP=$UPLOAD_HOST
   print_code
 }
 
@@ -626,8 +890,9 @@ uninstall() {
   systemctl --user disable --now wisp-gallery.service wisp-sftp.service >/dev/null 2>&1 || true
   rm -f "$UNIT_DIR/wisp-gallery.service" "$UNIT_DIR/wisp-sftp.service"
   systemctl --user daemon-reload 2>/dev/null || true
+  remove_https
   rm -rf "$WISP_HOME/bin" "$WISP_HOME/lib"
-  rm -f "$CONFIG_DIR/gallery.env" "$CONFIG_DIR/sftp.env"
+  rm -f "$CONFIG_DIR/gallery.env" "$CONFIG_DIR/sftp.env" "$CONFIG_DIR/host.env"
   rmdir "$CONFIG_DIR" 2>/dev/null || true
   ok "Stopped and removed the Wisp services"
   info "Your published captures and keys are still in $WISP_HOME."
@@ -637,7 +902,7 @@ uninstall() {
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --key | --key-file | --ip | --gallery-port | --sftp-port | --public-url | --gallery-bin | --source)
+      --key | --key-file | --access | --domain | --upload-host | --ip | --gallery-port | --sftp-port | --public-url | --gallery-bin | --source)
         [ $# -ge 2 ] || die "$1 needs a value." ;;
     esac
     case "$1" in
@@ -645,6 +910,12 @@ parse_args() {
       --key=*) key_arg=${1#*=} ;;
       --key-file) key_file=${2-}; shift ;;
       --key-file=*) key_file=${1#*=} ;;
+      --access) access_arg=${2-}; shift ;;
+      --access=*) access_arg=${1#*=} ;;
+      --domain) domain_arg=${2-}; shift ;;
+      --domain=*) domain_arg=${1#*=} ;;
+      --upload-host) upload_host_arg=${2-}; shift ;;
+      --upload-host=*) upload_host_arg=${1#*=} ;;
       --ip) ip_arg=${2-}; shift ;;
       --ip=*) ip_arg=${1#*=} ;;
       --gallery-port) gallery_port=${2-}; shift ;;
@@ -668,6 +939,16 @@ parse_args() {
   if [ -n "$public_url_arg" ] && ! [[ $public_url_arg =~ ^https?://[^/[:space:]]+/?$ ]]; then
     die "--public-url needs an address like https://clips.example.com."
   fi
+  case "$access_arg" in "" | network | domain | server) ;; *) die "--access is network, domain or server." ;; esac
+  if [ -n "$public_url_arg" ] && { [ -n "$domain_arg" ] || [[ $access_arg == domain || $access_arg == server ]]; }; then
+    die "Use --domain so the installer sets up HTTPS, or --public-url with your own web server, not both."
+  fi
+  if [ "$access_arg" = network ] && [ -n "$domain_arg" ]; then
+    die "--domain shares on the internet. Use it with --access domain or --access server."
+  fi
+  if [ -n "$upload_host_arg" ] && ! [[ $upload_host_arg =~ ^[A-Za-z0-9.:-]{1,253}$ ]]; then
+    die "--upload-host needs an IP address or host name."
+  fi
 }
 
 main() {
@@ -677,18 +958,21 @@ main() {
     uninstall) uninstall; return ;;
   esac
   printf '%sWisp host installer%s\n' "$bold" "$reset"
-  info "This sets up the gallery and uploads for your user. Nothing runs as root."
+  info "This sets up the gallery and uploads as services for your user."
   check_system
   read_publisher_key
+  choose_access
   choose_address
   locate_source
   build_gallery
   install_upload_support
   install_files
   start_services
+  configure_web
   step "Finishing up"
   keep_running
   open_firewall
+  [ -z "$DOMAIN" ] || check_https
   print_code
 }
 

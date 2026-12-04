@@ -96,6 +96,17 @@
     });
   }
 
+  // Draws how far a preview has played, until its video leaves the page.
+  function trackPlayback(video, line) {
+    const step = () => {
+      if (!video.isConnected) return line.remove();
+      const played = video.duration > 0 ? video.currentTime / video.duration : 0;
+      line.style.setProperty("--played", String(Math.min(1, played)));
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
   function stopPreview() {
     clearTimeout(previewTimer);
     if (!preview) return;
@@ -124,8 +135,12 @@
         video.addEventListener("playing", () => { video.dataset.playing = ""; }, { once: true });
         video.addEventListener("error", () => { if (preview === video) stopPreview(); }, { once: true });
         video.src = media.dataset.preview;
-        media.append(video);
+        const line = document.createElement("span");
+        line.className = "tile-playline";
+        line.append(document.createElement("span"));
+        media.append(video, line);
         preview = video;
+        trackPlayback(video, line);
         playPreview(video);
       }, 400);
     });

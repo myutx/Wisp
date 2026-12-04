@@ -7,4 +7,8 @@
 !desktop/**
 !web/
 !web/**
+!deploy/
+deploy/*
+!deploy/wisp-docker.py
+!deploy/wisp-sftp.py
 !Dockerfile

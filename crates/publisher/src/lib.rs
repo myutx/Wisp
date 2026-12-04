@@ -3,10 +3,11 @@ mod media;
 mod publish;
 mod setup;
 mod sftp;
+mod steam;
 mod transcode;
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard},
@@ -120,6 +121,13 @@ pub struct Snapshot {
     pub folders: Vec<Folder>,
     pub game_icons: Vec<GameIcon>,
     pub host: Option<SshSettings>,
+}
+
+#[derive(Default, Serialize)]
+pub struct IconSearch {
+    pub found: u32,
+    /// Why the search stopped early, such as Steam being unreachable.
+    pub problem: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -374,17 +382,26 @@ impl Publisher {
         drop(self.require_token(token)?);
         let key = clean_tag(game)?.to_lowercase();
         let staged = setup::convert_icon(source, &self.icons)?;
+        self.store_icon(token, &key, &staged, true).map(drop)
+    }
+
+    /// Moves a converted icon into place. Without `replace`, a game that got or lost an icon meanwhile keeps that choice.
+    fn store_icon(&self, token: &str, key: &str, staged: &Path, replace: bool) -> Result<bool> {
         let id = new_id();
         let icon = self.icons.join(format!("{id}.png"));
         let result = (|| {
             let _owner = self.require_token(token)?;
-            fs::rename(&staged, &icon).context("Save the game icon")?;
-            match catalog::replace_game_icon(&*self.db()?, &key, Some(&id)) {
+            let db = self.db()?;
+            if !replace && catalog::icon_settled(&db, key)? {
+                return Ok(false);
+            }
+            fs::rename(staged, &icon).context("Save the game icon")?;
+            match catalog::replace_game_icon(&db, key, Some(&id)) {
                 Ok(previous) => {
                     if let Some(previous) = previous {
                         let _ = fs::remove_file(self.icons.join(format!("{previous}.png")));
                     }
-                    Ok(())
+                    Ok(true)
                 }
                 Err(error) => {
                     let _ = fs::remove_file(&icon);
@@ -392,19 +409,90 @@ impl Publisher {
                 }
             }
         })();
-        if result.is_err() {
-            let _ = fs::remove_file(&staged);
-        }
+        // Nothing is left to remove after a successful move.
+        let _ = fs::remove_file(staged);
         result
     }
 
     pub fn remove_game_icon(&self, game: &str) -> Result<()> {
         let _owner = self.require()?;
         let key = clean_tag(game)?.to_lowercase();
-        if let Some(previous) = catalog::replace_game_icon(&*self.db()?, &key, None)? {
+        let db = self.db()?;
+        // Remembered, so Wisp doesn't put a Steam icon back.
+        catalog::settle_icon(&db, &key)?;
+        if let Some(previous) = catalog::replace_game_icon(&db, &key, None)? {
             let _ = fs::remove_file(self.icons.join(format!("{previous}.png")));
         }
         Ok(())
+    }
+
+    /// Looks up a Steam icon for every game that has none and hasn't been looked up before.
+    pub fn find_game_icons(&self) -> Result<IconSearch> {
+        self.find_game_icons_with(&steam::download)
+    }
+
+    fn find_game_icons_with(&self, fetch: steam::Fetch) -> Result<IconSearch> {
+        let token = self.owner_token()?;
+        let mut search = IconSearch::default();
+        for game in self.games_to_look_up(&token)? {
+            match self.look_up_icon(&token, &game, false, fetch) {
+                Ok(true) => search.found += 1,
+                Ok(false) => {}
+                Err(error) => {
+                    // Steam is probably unreachable, so the remaining games wait for next time.
+                    search.problem = Some(format!("{error:#}"));
+                    break;
+                }
+            }
+        }
+        Ok(search)
+    }
+
+    /// Looks up one game's icon on Steam, replacing any current one. Returns false when Steam has no match.
+    pub fn find_game_icon(&self, game: &str) -> Result<bool> {
+        let token = self.owner_token()?;
+        self.look_up_icon(&token, game, true, &steam::download)
+    }
+
+    fn look_up_icon(&self, token: &str, game: &str, replace: bool, fetch: steam::Fetch) -> Result<bool> {
+        let name = clean_tag(game)?;
+        let key = name.to_lowercase();
+        let staged = match steam::find_icon(&name, fetch)? {
+            Some(address) => {
+                let image = fetch(&address)?;
+                fs::create_dir_all(&self.icons).context("Create the game icon folder")?;
+                let download = self.icons.join(format!(".{}.download", new_id()));
+                fs::write(&download, image).context("Save the downloaded icon")?;
+                let staged = setup::convert_icon(&download, &self.icons);
+                let _ = fs::remove_file(&download);
+                Some(staged?)
+            }
+            None => None,
+        };
+        let stored = match staged {
+            Some(staged) => self.store_icon(token, &key, &staged, replace)?,
+            None => false,
+        };
+        let _owner = self.require_token(token)?;
+        catalog::settle_icon(&*self.db()?, &key)?;
+        Ok(stored)
+    }
+
+    /// Games on captures outside the Trash that have no icon and haven't been looked up.
+    fn games_to_look_up(&self, token: &str) -> Result<Vec<String>> {
+        let _owner = self.require_token(token)?;
+        let db = self.db()?;
+        let folders = catalog::folders(&db)?;
+        let mut games = BTreeMap::new();
+        for item in catalog::all(&db)?.into_iter().filter(|item| !item.trashed) {
+            let hint = catalog::game_hint(&item, &folders).0;
+            let Some(name) = item.game_override.or(hint).and_then(|game| clean_tag(&game).ok()) else { continue };
+            let key = name.to_lowercase();
+            if !games.contains_key(&key) && !catalog::icon_settled(&db, &key)? {
+                games.insert(key, name);
+            }
+        }
+        Ok(games.into_values().collect())
     }
 
     pub fn icon_preview(&self, token: &str, id: &str, range: Option<&str>, head: bool) -> Result<Preview> {

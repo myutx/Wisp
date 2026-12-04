@@ -51,7 +51,7 @@ Before building the AppImage, patch the WebKitGTK library it will bundle. On NVI
 sudo python3 desktop/scripts/patch-webkit-precision.py /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0
 ~~~
 
-On Windows, run `cargo tauri build --bundles nsis` in the desktop directory. Look for bundles under `target/release/bundle/` at the workspace root. Run **Build Wisp packages** in GitHub Actions to test and package both desktop platforms, build `wisp-gallery.exe`, and export the Linux AMD64 gallery image.
+On Windows, run `cargo tauri build --bundles nsis` in the desktop directory. Look for bundles under `target/release/bundle/` at the workspace root. Run **Build Wisp packages** in GitHub Actions to test and package both desktop platforms, build `wisp-gallery.exe`, check the Docker setup, and export the Linux AMD64 container image.
 
 For a portable Windows build, extract the full archive and run `wisp.exe` with `WebView2Loader.dll` alongside it. The publisher needs the WebView2 Runtime and FFmpeg and FFprobe on PATH. [WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#files-to-ship-with-the-app)
 

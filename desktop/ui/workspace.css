@@ -153,9 +153,8 @@ kbd, .kbd {
 /* ---------- Capture tiles ---------- */
 
 .tiles {
-  --tile-min: 15rem;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min, 15rem)), 1fr));
   gap: var(--s-20) var(--s-16);
   margin: 0;
   padding: 0;
@@ -200,6 +199,26 @@ kbd, .kbd {
 
 .tile-media > video { opacity: 0; transition: opacity var(--dur-base) var(--ease); }
 .tile-media > video[data-playing] { opacity: 1; }
+
+.tile-playline {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: 3px;
+  background: rgb(0 0 0 / .55);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tile-media > video[data-playing] ~ .tile-playline { opacity: 1; }
+
+.tile-playline > span {
+  display: block;
+  height: 100%;
+  background: var(--dl-accent);
+  transform: scaleX(var(--played, 0));
+  transform-origin: left;
+}
 
 .tile-media::after {
   position: absolute;

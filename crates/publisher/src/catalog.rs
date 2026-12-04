@@ -62,7 +62,8 @@ pub fn init(db: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS game_icons (
              game TEXT PRIMARY KEY,
              id TEXT UNIQUE NOT NULL
-         );",
+         );
+         CREATE TABLE IF NOT EXISTS icon_lookups (game TEXT PRIMARY KEY);",
     )?;
     Ok(())
 }
@@ -127,6 +128,18 @@ pub fn replace_game_icon(db: &Connection, game: &str, id: Option<&str>) -> Resul
         None => db.execute("DELETE FROM game_icons WHERE game = ?1", [game])?,
     };
     Ok(previous)
+}
+
+/// Whether a game has an icon, or Wisp shouldn't look for one by itself.
+pub fn icon_settled(db: &Connection, game: &str) -> Result<bool> {
+    let query = "SELECT 1 FROM game_icons WHERE game = ?1 UNION ALL SELECT 1 FROM icon_lookups WHERE game = ?1";
+    Ok(db.query_row(query, [game], |_| Ok(())).optional()?.is_some())
+}
+
+/// Remembers that a game was looked up, or that its icon was removed.
+pub fn settle_icon(db: &Connection, game: &str) -> Result<()> {
+    db.execute("INSERT OR IGNORE INTO icon_lookups (game) VALUES (?1)", [game])?;
+    Ok(())
 }
 
 pub fn has_game_icon(db: &Connection, id: &str) -> Result<bool> {

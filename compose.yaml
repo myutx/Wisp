@@ -1,22 +1,77 @@
+# Wisp's gallery and upload endpoint on any computer with Docker: your own PC, another PC or a VPS.
+#
+#   docker compose build
+#   docker compose run --rm setup      Asks a few questions and prints the setup code.
+#   docker compose up -d               With a domain: docker compose --profile https up -d
+#
+# docs/HOSTING.md explains each step. Published captures live in the "data" volume.
+name: wisp
+
+x-wisp: &wisp
+  image: wisp-host:0.1.0
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
   gallery:
-    image: wisp-gallery:0.1.0
+    <<: *wisp
     build: .
     restart: unless-stopped
-    user: "10001:10001"
-    group_add:
-      - "${WISP_READ_GID:?Set the wisp-read group ID}"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    environment:
-      WISP_PUBLIC_URL: "${WISP_PUBLIC_URL:?Set the public HTTPS origin}"
+    command: [gallery]
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${WISP_GALLERY_ADDRESS:-0.0.0.0}:${WISP_GALLERY_PORT:-8080}:8080"
     volumes:
-      - type: bind
-        source: "${WISP_PUBLISHED_DIR:?Set the absolute path to published}"
-        target: /published
-        read_only: true
-        bind:
-          create_host_path: false
+      - data:/data:ro
+      - config:/config:ro
+
+  uploads:
+    <<: *wisp
+    pull_policy: never
+    restart: unless-stopped
+    command: [uploads]
+    ports:
+      - "${WISP_UPLOAD_PORT:-2222}:2222"
+    volumes:
+      - data:/data
+      - config:/config:ro
+      - keys:/keys:ro
+
+  setup:
+    <<: *wisp
+    pull_policy: never
+    profiles: [setup]
+    network_mode: none
+    command: [setup]
+    environment:
+      WISP_GALLERY_PORT: "${WISP_GALLERY_PORT:-8080}"
+      WISP_UPLOAD_PORT: "${WISP_UPLOAD_PORT:-2222}"
+    volumes:
+      - data:/data
+      - config:/config
+      - keys:/keys
+
+  # HTTPS for your own domain, with a certificate that Caddy gets and renews by itself.
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [gallery]
+    command: [caddy, run, --config, /wisp/Caddyfile, --adapter, caddyfile]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - config:/wisp:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  data:
+  config:
+  keys:
+  caddy-data:
+  caddy-config:

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="publisher.css">
   <script src="select.js" defer></script>
   <script src="video-player.js" defer></script>
+  <script src="shortcuts.js" defer></script>
   <script src="publisher.js" defer></script>
 </head>
 <body class="publisher">
@@ -159,7 +160,7 @@
             <label class="visually-hidden" for="search">Search titles, games or tags</label>
             <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
             <input class="dl-field" id="search" type="search" maxlength="120" placeholder="Search titles, games or tags" autocomplete="off">
-            <kbd aria-hidden="true">/</kbd>
+            <kbd id="searchKey" aria-hidden="true">/</kbd>
             <button class="search-clear" id="searchClear" type="button" aria-label="Clear search" title="Clear search" hidden>
               <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
             </button>
@@ -367,7 +368,7 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-transcode"/></svg><span>Transcode video…</span>
               </button>
               <button class="action-row" id="trashButton" type="button">
-                <svg class="icon" aria-hidden="true"><use id="trashIcon" href="#i-trash"/></svg><span id="trashLabel">Move to Trash</span><kbd aria-hidden="true">Del</kbd>
+                <svg class="icon" aria-hidden="true"><use id="trashIcon" href="#i-trash"/></svg><span id="trashLabel">Move to Trash</span><kbd id="trashKey" aria-hidden="true">Del</kbd>
               </button>
               <p class="hint action-hint" id="trashHint">The source file stays in its folder.</p>
             </section>
@@ -432,7 +433,7 @@
               <input class="switch" id="prefHoverPlay" type="checkbox" role="switch">
             </label>
             <label class="setting-row">
-              <span class="setting-text"><strong>Sound in hover previews</strong><small>Press M while browsing to switch it quickly.</small></span>
+              <span class="setting-text"><strong>Sound in hover previews</strong><small>Press <span id="soundKeyHint">M</span> while browsing to switch it quickly.</small></span>
               <input class="switch" id="prefHoverSound" type="checkbox" role="switch">
             </label>
             <label class="setting-row">
@@ -462,7 +463,13 @@
           <div class="settings-subhead">
             <h4>Games</h4>
           </div>
-          <p class="hint settings-lead">Pick an icon for each game. Any square-ish image works: Wisp crops it and keeps a copy on this PC.</p>
+          <p class="hint settings-lead">Each game can have an icon, from Steam or from your own image. Wisp crops images to a square and keeps a copy on this PC.</p>
+          <div class="setting-group">
+            <label class="setting-row">
+              <span class="setting-text"><strong>Find game icons on Steam</strong><small>Searches Steam by name for games without an icon. Only the game names are sent.</small></span>
+              <input class="switch" id="prefAutoIcons" type="checkbox" role="switch">
+            </label>
+          </div>
           <ul class="setting-list" id="settingsGames" role="list"></ul>
         </section>
 
@@ -470,7 +477,7 @@
           <h3>Gallery connection</h3>
           <div class="connection-state" id="connectionState">
             <span class="status-dot" id="connectionDot" data-state="off"></span>
-            <div><strong id="connectionTitle">Not connected</strong><small id="connectionDetail">Wisp uploads the captures you share to a computer you control. That computer runs your gallery website.</small></div>
+            <div><strong id="connectionTitle">Not connected</strong><small id="connectionDetail">Wisp uploads the captures you share to a gallery you host: on this PC, on another computer, or on a rented server (VPS).</small></div>
           </div>
 
           <form id="settingsForm" novalidate>
@@ -479,7 +486,7 @@
                 <span class="step-number" aria-hidden="true">1</span>
                 <div class="step-body">
                   <h4>Create your publisher key</h4>
-                  <p class="hint" id="keyIntro">The host installer asks for this key. It lets this PC upload to your gallery, and nothing else.</p>
+                  <p class="hint" id="keyIntro">Your gallery’s setup asks for this key. It lets this PC upload to your gallery, and nothing else.</p>
                   <div class="key-box" id="keyBox" hidden>
                     <code class="key-text" id="publicKey"></code>
                     <button class="dl-button" data-variant="secondary" data-size="small" id="copyPublicKey" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy key</button>
@@ -495,20 +502,50 @@
               <li class="setup-step">
                 <span class="step-number" aria-hidden="true">2</span>
                 <div class="step-body">
-                  <h4>Run the host installer</h4>
-                  <p class="hint">On the Linux computer that will host your gallery, open a terminal and run this command. Paste your key when it asks.</p>
-                  <div class="code-row">
-                    <code id="installCommand">curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash</code>
-                    <button class="icon-button" id="copyInstall" type="button" aria-label="Copy command" title="Copy command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                  <h4>Set up your gallery</h4>
+                  <p class="hint">Run it on this PC, on another computer that stays on, or on a VPS. Friends can watch while that computer is on.</p>
+                  <div class="segmented host-kind" role="radiogroup" aria-label="What the gallery computer runs">
+                    <label><input type="radio" name="hostKind" value="linux" checked>Linux or VPS</label>
+                    <label><input type="radio" name="hostKind" value="docker">Windows or Docker</label>
                   </div>
-                  <p class="hint">Hosting on Windows, with Docker or on a public website? Follow docs/HOSTING.md in the Wisp repository instead.</p>
+
+                  <div class="host-guide" data-host="linux">
+                    <p class="hint">Open a terminal on the gallery computer and run this. It asks for your key and how friends will connect.</p>
+                    <div class="code-row">
+                      <code>curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash</code>
+                      <button class="icon-button" type="button" data-copy aria-label="Copy command" title="Copy command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                    </div>
+                    <p class="hint">On a new VPS, create a normal user and log in as them first. The installer doesn’t run as root.</p>
+                  </div>
+
+                  <div class="host-guide" data-host="docker" hidden>
+                    <p class="hint">Install Docker Desktop (Windows) or Docker with Compose (Linux). Download Wisp’s source from github.com/myutx/Wisp, either with Git or as a ZIP, and open a terminal in that folder. Run these one at a time:</p>
+                    <div class="code-row">
+                      <code>docker compose build</code>
+                      <button class="icon-button" type="button" data-copy aria-label="Copy the build command" title="Copy command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                    </div>
+                    <div class="code-row">
+                      <code>docker compose run --rm setup</code>
+                      <button class="icon-button" type="button" data-copy aria-label="Copy the setup command" title="Copy command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                    </div>
+                    <div class="code-row">
+                      <code>docker compose up -d</code>
+                      <button class="icon-button" type="button" data-copy aria-label="Copy the start command" title="Copy command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                    </div>
+                    <p class="hint">Setup asks for your key and how friends will connect. With your own domain it asks you to start with <code>docker compose --profile https up -d</code> instead.</p>
+                  </div>
+
+                  <dl class="access-guide">
+                    <div><dt>Friends on your network</dt><dd>Nothing else to set up. Links use the gallery computer’s address.</dd></div>
+                    <div><dt>Friends anywhere</dt><dd>Use your own domain (a free dynamic DNS name works) and setup turns on HTTPS. At home, forward ports 80 and 443 on your router. On a VPS, open ports 80, 443 and 2222.</dd></div>
+                  </dl>
                 </div>
               </li>
               <li class="setup-step">
                 <span class="step-number" aria-hidden="true">3</span>
                 <div class="step-body">
                   <h4>Paste the setup code</h4>
-                  <p class="hint">When it finishes, the installer prints a code that starts with wisp-setup.</p>
+                  <p class="hint">Setup ends by printing a code that starts with wisp-setup.</p>
                   <label class="visually-hidden" for="setupCode">Setup code</label>
                   <input class="dl-field mono" id="setupCode" placeholder="wisp-setup:…" autocomplete="off" spellcheck="false">
                   <p class="setup-code-state" id="setupCodeState" aria-live="polite"></p>
@@ -517,7 +554,7 @@
                     <summary><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Connection details</summary>
                     <div class="form-stack">
                       <div class="form-grid address">
-                        <div class="field"><label class="field-label" for="host">Host address</label><input class="dl-field" id="host" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></div>
+                        <div class="field"><label class="field-label" for="host">Host address</label><input class="dl-field" id="host" placeholder="192.168.1.50 or clips.example.com" autocomplete="off" spellcheck="false"></div>
                         <div class="field"><label class="field-label" for="port">SFTP port</label><input class="dl-field tabular" id="port" type="number" min="1" max="65535" value="2222"></div>
                       </div>
                       <div class="field">
@@ -530,12 +567,12 @@
                           <input class="dl-field mono" id="fingerprint" placeholder="SHA256:…" spellcheck="false" autocomplete="off">
                           <button class="dl-button" data-variant="secondary" id="fetchFingerprint" type="button">Read from host</button>
                         </div>
-                        <p class="hint">Proves you are uploading to your own computer. Compare it with the one the installer printed.</p>
+                        <p class="hint">Proves you are uploading to your own gallery. Compare it with the one setup printed.</p>
                       </div>
                       <div class="field">
                         <label class="field-label" for="publicUrl">Gallery address</label>
                         <input class="dl-field" id="publicUrl" type="url" placeholder="http://192.168.1.50:8080" autocomplete="off" spellcheck="false">
-                        <p class="hint">Share links use this address. Use HTTPS for a public website.</p>
+                        <p class="hint">Share links use this address. Anything outside your network needs HTTPS.</p>
                       </div>
                     </div>
                   </details>
@@ -554,7 +591,12 @@
 
         <section class="settings-panel" id="panel-shortcuts" role="tabpanel" aria-labelledby="tab-shortcuts" hidden>
           <h3>Keyboard shortcuts</h3>
+          <p class="hint settings-lead">Choose a shortcut, then press the new keys. Escape cancels.</p>
+          <p class="error shortcut-error" id="shortcutError" role="alert" hidden></p>
           <div class="shortcut-groups" id="shortcutList"></div>
+          <div class="settings-actions shortcut-actions">
+            <button class="dl-button" data-variant="secondary" data-size="small" id="resetShortcuts" type="button">Restore all defaults</button>
+          </div>
         </section>
 
         <section class="settings-panel" id="panel-about" role="tabpanel" aria-labelledby="tab-about" hidden>

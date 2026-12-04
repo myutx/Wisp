@@ -19,14 +19,31 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg openssh-sftp-server
       - name: Run publisher and gallery tests
         run: cargo test
-      - name: Build and export gallery
+      - name: Build the container
+        run: docker compose --profile https build
+      - name: Check that container setup, the gallery and uploads work
         run: |
-          docker build --tag wisp-gallery:0.1.0 .
-          docker save wisp-gallery:0.1.0 | gzip > wisp-gallery-0.1.0-linux-amd64.tar.gz
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/publisher"
+          docker compose run --rm -T setup setup --key "$(cat "$RUNNER_TEMP/publisher.pub")" --address 127.0.0.1
+          docker compose up -d
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
+            --output /dev/null http://127.0.0.1:8080/healthz
+          sftp_batch() {
+            printf 'cd staging\nmkdir ci\nrmdir ci\n' | sftp -q -b - -P 2222 -i "$RUNNER_TEMP/publisher" \
+              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null wisp-publisher@127.0.0.1
+          }
+          sftp_batch || { sleep 5; sftp_batch; }
+          docker compose run --rm -T setup setup --domain clips.example.com
+          docker compose run --rm -T --no-deps caddy caddy validate --config /wisp/Caddyfile --adapter caddyfile
+      - name: Show container logs
+        if: failure()
+        run: docker compose --profile https logs
+      - name: Export the container
+        run: docker save wisp-host:0.1.0 | gzip > wisp-host-0.1.0-linux-amd64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: wisp-gallery-linux-amd64
-          path: wisp-gallery-0.1.0-linux-amd64.tar.gz
+          name: wisp-host-linux-amd64
+          path: wisp-host-0.1.0-linux-amd64.tar.gz
           if-no-files-found: error
 
   desktop:

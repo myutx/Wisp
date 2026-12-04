@@ -17,12 +17,15 @@ const prefs = {
   hoverPlay: storageGet("wisp.hoverPlay") !== "0",
   hoverSound: storageGet("wisp.hoverSound") === "1",
   autoplay: storageGet("wisp.autoplay") !== "0",
+  autoIcons: storageGet("wisp.autoIcons") !== "0",
   zoom: clampZoom(Number(storageGet("wisp.zoom") || 1)),
 };
 
 const state = {
   snapshot: null,
   icons: new Map(),
+  iconsTried: new Set(),
+  findingIcons: false,
   initialized: false,
   epoch: 0,
   refresh: 0,
@@ -69,35 +72,7 @@ const pendingLabels = {
   update: "Publication update pending",
   unpublish: "Unpublish pending. The link may still open.",
 };
-const shortcutGroups = [
-  { title: "Library", items: [
-    [["/"], "Search"],
-    [["←", "→", "↑", "↓"], "Move between captures"],
-    [["Enter"], "Open the capture"],
-    [["X"], "Select or deselect"],
-    [["Shift", "↓"], "Extend the selection"],
-    [["Mod", "A"], "Select everything shown"],
-    [["Esc"], "Clear the selection"],
-    [["S"], "Share"],
-    [["C"], "Copy link"],
-    [["Del"], "Move to Trash"],
-    [["M"], "Turn preview sound on or off"],
-  ] },
-  { title: "Open capture", items: [
-    [["←"], "Previous capture"],
-    [["→"], "Next capture"],
-    [["Space"], "Play or pause"],
-    [["F2"], "Rename"],
-    [["Del"], "Move to Trash"],
-    [["Esc"], "Close"],
-  ] },
-  { title: "Window", items: [
-    [["Mod", ","], "Settings"],
-    [["Mod", "+"], "Zoom in"],
-    [["Mod", "−"], "Zoom out"],
-    [["Mod", "0"], "Reset zoom"],
-  ] },
-];
+const shortcuts = window.WispShortcuts;
 
 /* ---------- Helpers ---------- */
 
@@ -126,12 +101,18 @@ function setIcon(useId, name) {
   $(useId).setAttribute("href", "#i-" + name);
 }
 
+function keyName(key) {
+  return key === "Mod" ? (isMac ? "⌘" : "Ctrl") : key;
+}
+
 function kbd(keys) {
   const group = node("span", "kbd-group");
-  for (const key of Array.isArray(keys) ? keys : keys.split("+")) {
-    group.append(node("kbd", "", key === "Mod" ? (isMac ? "⌘" : "Ctrl") : key));
-  }
+  for (const key of Array.isArray(keys) ? keys : keys.split("+")) group.append(node("kbd", "", keyName(key)));
   return group;
+}
+
+function shortcutText(id) {
+  return shortcuts.keys(id).map(keyName).join("+");
 }
 
 function textButton(label, { variant = "secondary", size = "small", iconName, run } = {}) {
@@ -402,15 +383,16 @@ function syncPrefs() {
   $("prefHoverPlay").checked = prefs.hoverPlay;
   $("prefHoverSound").checked = prefs.hoverSound;
   $("prefAutoplay").checked = prefs.autoplay;
+  $("prefAutoIcons").checked = prefs.autoIcons;
   $("soundToggle").setAttribute("aria-pressed", String(prefs.hoverSound));
-  $("soundToggle").title = (prefs.hoverSound ? "Mute hover previews" : "Play hover previews with sound") + " (M)";
+  $("soundToggle").title = (prefs.hoverSound ? "Mute hover previews" : "Play hover previews with sound") + " (" + shortcutText("sound") + ")";
   setIcon("soundToggleIcon", prefs.hoverSound ? "volume" : "volume-off");
   for (const button of document.querySelectorAll(".tile-sound")) paintSoundButton(button);
 }
 
 function paintSoundButton(button) {
   button.setAttribute("aria-pressed", String(prefs.hoverSound));
-  button.title = prefs.hoverSound ? "Mute previews (M)" : "Preview with sound (M)";
+  button.title = (prefs.hoverSound ? "Mute previews" : "Preview with sound") + " (" + shortcutText("sound") + ")";
   button.setAttribute("aria-label", "Preview sound");
   button.querySelector("use")?.setAttribute("href", "#i-" + (prefs.hoverSound ? "volume" : "volume-off"));
 }
@@ -562,6 +544,7 @@ async function refresh() {
   state.snapshot = snapshot;
   state.icons = new Map((snapshot.game_icons || []).map((entry) => [entry.game, entry.id]));
   render();
+  void findMissingIcons();
 }
 
 function render() {
@@ -645,6 +628,7 @@ function renderGames() {
         { title: game.name },
         { label: state.game === game.key ? "Show all games" : "Show only " + game.name, icon: "gamepad", run: () => setGame(state.game === game.key ? "" : game.key) },
         { label: hasIcon ? "Change icon…" : "Choose icon…", icon: "image", run: () => pickGameIcon(game.name) },
+        { label: "Find icon on Steam", icon: "search", run: () => findGameIcon(game.name) },
         hasIcon && { label: "Remove icon", icon: "x", run: () => removeGameIcon(game.name) },
       ]);
     });
@@ -1229,6 +1213,7 @@ async function openClip(id) {
   }
   renderDetails(true);
   renderPosition();
+  const stepping = $("clipDialog").open;
   showDialog("clipDialog");
   if (changed || !$("preview").firstElementChild) {
     clearPreview();
@@ -1236,7 +1221,8 @@ async function openClip(id) {
     $("clipDialog").querySelector(".clip-scroll").scrollTop = 0;
   }
   const active = document.activeElement;
-  if (!$("captureView").contains(active) && !active?.closest?.(".clip-nav")) $("captureView").focus({ preventScroll: true });
+  // The previous and next buttons keep focus while stepping, but not on opening, where Space would press one.
+  if (!$("captureView").contains(active) && !(stepping && active?.closest?.(".clip-nav"))) $("captureView").focus({ preventScroll: true });
   if (state.visible.includes(id)) focusTile(id, { focus: false });
 }
 
@@ -1313,6 +1299,7 @@ async function loadPreview(id) {
       media.volume = state.player.volume;
       media.muted = state.player.muted;
       media.setAttribute("aria-label", current.title);
+      nudgeOnStart(media);
       media.addEventListener("volumechange", () => {
         state.player.volume = media.volume;
         state.player.muted = media.muted;
@@ -1468,13 +1455,13 @@ function clipMenu() {
   const busy = state.busy.has(item.id);
   const rect = $("clipMore").getBoundingClientRect();
   openMenu(rect.right - 220, rect.bottom + 6, [
-    item.link && { label: "Copy link", icon: "copy", kbd: "C", disabled: !canCopyLink(item), run: () => copyLink(item.id) },
-    !item.trashed && { label: "Rename", icon: "pencil", kbd: "F2", run: focusTitle },
+    item.link && { label: "Copy link", icon: "copy", kbd: shortcuts.keys("copy"), disabled: !canCopyLink(item), run: () => copyLink(item.id) },
+    !item.trashed && { label: "Rename", icon: "pencil", kbd: shortcuts.keys("rename"), run: focusTitle },
     item.game && { label: (state.icons.has(gameKey(item.game)) ? "Change icon for " : "Choose icon for ") + item.game + "…", icon: "image", run: () => pickGameIcon(item.game) },
     item.video && !item.trashed && { label: "Transcode video…", icon: "transcode", disabled: busy, run: () => openTranscode(item.id) },
     "sep",
     item.visible && !item.pending && { label: "Unpublish", icon: "eye-off", disabled: busy, run: () => confirmUnpublish([item.id]) },
-    { label: item.trashed ? "Restore" : "Move to Trash", icon: item.trashed ? "restore" : "trash", tone: item.trashed ? "" : "danger", kbd: "Del", disabled: busy, run: () => setTrashed([item.id], !item.trashed) },
+    { label: item.trashed ? "Restore" : "Move to Trash", icon: item.trashed ? "restore" : "trash", tone: item.trashed ? "" : "danger", kbd: shortcuts.keys("trash"), disabled: busy, run: () => setTrashed([item.id], !item.trashed) },
   ], { focusFirst: true });
 }
 
@@ -1866,6 +1853,43 @@ async function pickGameIcon(name) {
   }
 }
 
+/* Games without an icon are looked up on Steam once, unless that is turned off. */
+async function findMissingIcons() {
+  if (!prefs.autoIcons || state.findingIcons || !state.snapshot) return;
+  const missing = gameStats(state.snapshot.items.filter((item) => !item.trashed))
+    .filter((game) => !state.icons.has(game.key) && !state.iconsTried.has(game.key));
+  if (!missing.length) return;
+  for (const game of missing) state.iconsTried.add(game.key);
+  const epoch = state.epoch;
+  state.findingIcons = true;
+  try {
+    const result = await api("find_game_icons");
+    if (state.epoch === epoch && result?.found) {
+      await refresh();
+      toast("Found " + plural(result.found, "game icon") + " on Steam.", { tone: "success" });
+    }
+  } catch {
+    // Icons are optional, and each game's menu can look again.
+  } finally {
+    state.findingIcons = false;
+  }
+  // Games that appeared while Wisp was looking.
+  if (state.epoch === epoch) void findMissingIcons();
+}
+
+async function findGameIcon(name) {
+  try {
+    if (await api("find_game_icon", { game: name })) {
+      await refresh();
+      toast("Added the Steam icon for " + name + ".", { tone: "success" });
+    } else {
+      toast("Steam has no game named " + name + ". You can choose an image instead.");
+    }
+  } catch (error) {
+    toast(errorMessage(error), { tone: "error" });
+  }
+}
+
 async function removeGameIcon(name) {
   try {
     await api("remove_game_icon", { game: name });
@@ -1945,20 +1969,48 @@ function startHover(id, media) {
       const video = node("video");
       video.muted = !prefs.hoverSound;
       video.volume = hoverVolume;
-      video.loop = true;
       video.playsInline = true;
       video.preload = "auto";
       video.setAttribute("aria-hidden", "true");
       video.addEventListener("playing", () => { video.dataset.playing = ""; }, { once: true });
       video.addEventListener("error", () => video.remove(), { once: true });
+      loopByHand(video);
       video.src = details.video_url;
-      media.append(video);
+      const line = node("span", "tile-playline");
+      line.append(node("span"));
+      media.append(video, line);
       hover.video = video;
+      trackPlayback(video, line);
       await playHover(video);
     } catch {
       /* The tile keeps its poster. */
     }
   }, 380);
+}
+
+/* WebKitGTK can freeze a short clip on its first frames unless it seeks once after starting. */
+function nudgeOnStart(video) {
+  video.addEventListener("playing", () => { video.currentTime += 0.001; }, { once: true });
+}
+
+/* WebKitGTK cuts its own loop short from the second pass on, so previews restart themselves. */
+function loopByHand(video) {
+  nudgeOnStart(video);
+  video.addEventListener("ended", () => {
+    video.currentTime = 0;
+    void playHover(video);
+  });
+}
+
+/* Draws how far a preview has played, until its video leaves the page. */
+function trackPlayback(video, line) {
+  const step = () => {
+    if (!video.isConnected) return line.remove();
+    const played = video.duration > 0 ? video.currentTime / video.duration : 0;
+    line.style.setProperty("--played", String(Math.min(1, played)));
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 async function playHover(video) {
@@ -2052,17 +2104,17 @@ function tileMenu(id, x, y, focusFirst = false) {
   openMenu(x, y, [
     { title: item.title },
     { label: "Open", icon: "eye", kbd: "Enter", run: () => openClip(id) },
-    shareable && { label: "Share publicly", icon: "globe", kbd: "S", disabled: busy, run: () => share(id, "public") },
+    shareable && { label: "Share publicly", icon: "globe", kbd: shortcuts.keys("share"), disabled: busy, run: () => share(id, "public") },
     shareable && { label: "Share unlisted", icon: "link", disabled: busy, run: () => share(id, "unlisted") },
-    item.link && { label: "Copy link", icon: "copy", kbd: "C", disabled: !canCopyLink(item), run: () => copyLink(id) },
+    item.link && { label: "Copy link", icon: "copy", kbd: shortcuts.keys("copy"), disabled: !canCopyLink(item), run: () => copyLink(id) },
     "sep",
-    { label: state.selection.has(id) ? "Deselect" : "Select", icon: "select", kbd: "X", run: () => toggleSelect(id) },
-    !item.trashed && { label: "Rename", icon: "pencil", kbd: "F2", run: () => openClip(id).then(focusTitle) },
+    { label: state.selection.has(id) ? "Deselect" : "Select", icon: "select", kbd: shortcuts.keys("select"), run: () => toggleSelect(id) },
+    !item.trashed && { label: "Rename", icon: "pencil", kbd: shortcuts.keys("rename"), run: () => openClip(id).then(focusTitle) },
     item.game && state.game !== gameKey(item.game) && { label: "Show only " + item.game, icon: "gamepad", run: () => setGame(gameKey(item.game)) },
     item.video && !item.trashed && { label: "Transcode video…", icon: "transcode", disabled: busy, run: () => openTranscode(id) },
     "sep",
     published && !item.pending && { label: "Unpublish", icon: "eye-off", disabled: busy, run: () => confirmUnpublish([id]) },
-    { label: item.trashed ? "Restore" : "Move to Trash", icon: item.trashed ? "restore" : "trash", tone: item.trashed ? "" : "danger", kbd: "Del", disabled: busy, run: () => setTrashed([id], !item.trashed) },
+    { label: item.trashed ? "Restore" : "Move to Trash", icon: item.trashed ? "restore" : "trash", tone: item.trashed ? "" : "danger", kbd: shortcuts.keys("trash"), disabled: busy, run: () => setTrashed([id], !item.trashed) },
   ], { focusFirst });
 }
 
@@ -2079,7 +2131,7 @@ function selectionMenu(x, y, focusFirst = false) {
     !inTrash && { label: "Set game and tags…", icon: "tag", run: openBulkDialog },
     "sep",
     published.length && !inTrash && { label: "Unpublish " + published.length, icon: "eye-off", run: () => confirmUnpublish(published.map((item) => item.id)) },
-    { label: inTrash ? "Restore" : "Move to Trash", icon: inTrash ? "restore" : "trash", tone: inTrash ? "" : "danger", kbd: "Del", run: trashSelection },
+    { label: inTrash ? "Restore" : "Move to Trash", icon: inTrash ? "restore" : "trash", tone: inTrash ? "" : "danger", kbd: shortcuts.keys("trash"), run: trashSelection },
     "sep",
     { label: "Clear selection", icon: "x", kbd: "Esc", run: clearSelection },
   ], { focusFirst });
@@ -2184,26 +2236,94 @@ function renderSettingsGames() {
     text.append(node("strong", "", game.name), node("small", "", plural(game.count, "capture")));
     row.append(gameMark(game.name, "large"), text);
     if (hasIcon) row.append(textButton("Remove", { variant: "ghost", run: () => removeGameIcon(game.name) }));
+    else row.append(textButton("Find on Steam", { variant: "ghost", run: () => findGameIcon(game.name) }));
     row.append(textButton(hasIcon ? "Change icon" : "Choose icon", { iconName: "image", run: () => pickGameIcon(game.name) }));
     list.append(row);
   }
 }
 
 function renderShortcuts() {
-  $("shortcutList").replaceChildren(...shortcutGroups.map((group) => {
+  $("shortcutList").replaceChildren(...shortcuts.groups.map((group) => {
     const section = node("section", "shortcut-group");
     const list = node("dl", "shortcut-list");
-    for (const [keys, label] of group.items) {
-      const row = node("div", "shortcut-row");
-      const term = node("dt", "", label);
-      const keysCell = node("dd");
-      keysCell.append(kbd(keys));
-      row.append(term, keysCell);
-      list.append(row);
-    }
+    list.append(...group.items.map(shortcutRow));
     section.append(node("h4", "", group.title), list);
     return section;
   }));
+  $("resetShortcuts").disabled = !shortcuts.anyCustom();
+  $("searchKey").textContent = shortcutText("search");
+  $("trashKey").textContent = shortcutText("trash");
+  $("soundKeyHint").textContent = shortcutText("sound");
+  $("settingsButton").title = "Settings (" + shortcutText("settings") + ")";
+}
+
+function shortcutRow(item) {
+  const row = node("div", "shortcut-row");
+  const cell = node("dd");
+  if (item.id) {
+    if (shortcuts.isCustom(item.id)) {
+      const reset = node("button", "icon-button");
+      reset.type = "button";
+      reset.dataset.reset = item.id;
+      reset.title = "Restore the default";
+      reset.setAttribute("aria-label", "Restore the default shortcut for " + item.label);
+      reset.append(icon("restore"));
+      cell.append(reset);
+    }
+    const change = node("button", "shortcut-change");
+    change.type = "button";
+    change.dataset.shortcut = item.id;
+    change.setAttribute("aria-label", item.label + ": " + shortcutText(item.id) + ". Change shortcut");
+    change.append(kbd(shortcuts.keys(item.id)));
+    cell.append(change);
+  } else {
+    cell.append(kbd(item.keys));
+  }
+  row.append(node("dt", "", item.label), cell);
+  return row;
+}
+
+/* The shortcut waiting for a new key press. */
+let recording = null;
+
+function startRecording(button) {
+  stopRecording();
+  recording = { id: button.dataset.shortcut, button };
+  feedback("shortcutError", "");
+  button.dataset.recording = "";
+  button.textContent = "Press keys…";
+  button.setAttribute("aria-label", "Press the new shortcut, or Escape to cancel");
+  button.addEventListener("blur", () => { if (recording?.button === button) stopRecording(); });
+  button.focus();
+}
+
+function stopRecording({ focus = false } = {}) {
+  if (!recording) return;
+  const { id } = recording;
+  recording = null;
+  feedback("shortcutError", "");
+  shortcutsChanged();
+  if (focus) $("shortcutList").querySelector('[data-shortcut="' + id + '"]')?.focus();
+}
+
+function shortcutsChanged() {
+  renderShortcuts();
+  syncPrefs();
+}
+
+function recordKey(event) {
+  if (!recording || event.key === "Tab") return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") return stopRecording({ focus: true });
+  const value = shortcuts.combo(event);
+  if (!value) return;
+  const shown = shortcuts.parts(value).map(keyName).join("+");
+  if (shortcuts.reserved(value)) return feedback("shortcutError", shown + " is built in. Press different keys.");
+  const owner = shortcuts.owner(recording.id, value);
+  if (owner) return feedback("shortcutError", shown + " is already used by “" + owner + "”. Press different keys, or change that one first.");
+  shortcuts.set(recording.id, value);
+  stopRecording({ focus: true });
 }
 
 /* Gallery connection */
@@ -2212,7 +2332,7 @@ function renderConnectionState() {
   const host = state.snapshot?.host;
   $("connectionDot").dataset.state = host ? "ok" : "off";
   $("connectionTitle").textContent = host ? "Gallery connection saved" : "Not connected";
-  let detail = "Wisp uploads the captures you share to a computer you control. That computer runs your gallery website.";
+  let detail = "Wisp uploads the captures you share to a gallery you host: on this PC, on another computer, or on a rented server (VPS).";
   if (host) detail = "Uploads go to " + host.user + "@" + host.host + ":" + host.port + ". Share links start with " + host.public_url + ".";
   $("connectionDetail").textContent = detail;
 }
@@ -2240,8 +2360,8 @@ function showKey(path, publicKey, problem = "") {
   $("createKey").hidden = Boolean(path);
   $("keyButton").textContent = path ? "Choose a different key…" : "Use an existing key…";
   $("keyIntro").textContent = problem || (path
-    ? "Copy this key. The host installer asks for it in step 2."
-    : "The host installer asks for this key. It lets this PC upload to your gallery, and nothing else.");
+    ? "Copy this key. Your gallery’s setup asks for it in step 2."
+    : "Your gallery’s setup asks for this key. It lets this PC upload to your gallery, and nothing else.");
   $("keyIntro").dataset.tone = problem ? "error" : "";
 }
 
@@ -2321,7 +2441,7 @@ function checkGallerySettings(settings) {
   let problem = null;
   if (!settings.key_path) problem = ["createKey", "Create a key or choose one in step 1."];
   else if (!settings.host) problem = ["setupCode", "Paste the setup code from step 3."];
-  else if (!settings.fingerprint) problem = ["fingerprint", "Enter the server fingerprint the installer printed, or read it from the host."];
+  else if (!settings.fingerprint) problem = ["fingerprint", "Enter the server fingerprint setup printed, or read it from the host."];
   else if (!settings.public_url) problem = ["publicUrl", "Enter the gallery address."];
   if (!problem) return true;
   const [field, message] = problem;
@@ -2358,13 +2478,15 @@ async function testConnection() {
       ok: ["ok", "Your gallery answered at " + address + "."],
       reachable: ["warn", address + " answered. Open it in a browser to make sure it shows your gallery."],
       unexpected: ["warn", address + " answered, but it doesn’t look like a Wisp gallery. Check the address and port."],
-      unreachable: ["error", "Nothing answered at " + address + ". Check that the gallery service is running and that this PC can reach it."],
+      unreachable: address.startsWith("https:")
+        ? ["warn", "This PC couldn’t reach " + address + ". Check the domain’s DNS record and ports 80 and 443. Some home routers can’t open their own public address, so also try it on a phone using mobile data."]
+        : ["error", "Nothing answered at " + address + ". Check that the gallery is running and that this PC can reach it."],
     }[result.gallery];
     showConnectionResult([["ok", "Uploads work. Wisp signed in and found the gallery folders."], gallery]);
   } catch (error) {
     showConnectionResult([
       ["error", errorMessage(error)],
-      ["warn", "Check that the installer finished, that the host is on, and that the address and port match the setup code."],
+      ["warn", "Check that setup finished, that the gallery computer is on, and that the address and upload port match the setup code."],
     ]);
   } finally {
     button.disabled = false;
@@ -2384,7 +2506,7 @@ async function readFingerprint() {
   try {
     $("fingerprint").value = await api("probe_fingerprint", { host, port });
     feedback("settingsError", "");
-    toast("Compare this fingerprint with the one the installer printed before you save.");
+    toast("Compare this fingerprint with the one setup printed before you save.");
   } catch (error) {
     feedback("settingsError", errorMessage(error));
   } finally {
@@ -2554,33 +2676,32 @@ $("clipDialog").addEventListener("close", () => {
   else $("library").focus({ preventScroll: true });
 });
 $("clipDialog").addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (typing(event.target) || event.target.closest(".wisp-player, .menu")) return;
-  const key = event.key.toLowerCase();
+  if (event.defaultPrevented || typing(event.target) || event.target.closest(".wisp-player, .menu")) return;
+  const is = (id) => shortcuts.matches(id, event);
+  const plain = !(event.altKey || event.ctrlKey || event.metaKey);
   const video = $("preview").querySelector("video");
-  if (key === "arrowleft") {
+  // Space still presses a focused control.
+  const pressing = event.key === " " && event.target.closest("button, summary, a, label");
+  if (plain && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     event.preventDefault();
-    stepClip(-1);
-  } else if (key === "arrowright") {
-    event.preventDefault();
-    stepClip(1);
-  } else if ((key === " " || key === "k") && video && !event.target.closest("button, summary, a, label")) {
+    stepClip(event.key === "ArrowLeft" ? -1 : 1);
+  } else if (is("play") && video && !pressing) {
     event.preventDefault();
     if (video.paused) video.play().catch(() => {});
     else video.pause();
-  } else if (key === "m" && video) {
+  } else if (is("sound") && video) {
     event.preventDefault();
     video.muted = !video.muted;
-  } else if (key === "f2") {
+  } else if (is("rename")) {
     event.preventDefault();
     focusTitle();
-  } else if (key === "delete") {
+  } else if (is("trash")) {
     const item = opened();
     if (item && !state.busy.has(item.id)) {
       event.preventDefault();
       void setTrashed([item.id], !item.trashed);
     }
-  } else if (key === "c") {
+  } else if (is("copy")) {
     const item = opened();
     if (canCopyLink(item)) {
       event.preventDefault();
@@ -2669,7 +2790,22 @@ $("prefAutoplay").addEventListener("change", () => {
   prefs.autoplay = $("prefAutoplay").checked;
   storageSet("wisp.autoplay", prefs.autoplay ? "1" : "0");
 });
-$("copyInstall").addEventListener("click", () => copyText($("installCommand").textContent.trim(), "Command copied"));
+$("prefAutoIcons").addEventListener("change", () => {
+  prefs.autoIcons = $("prefAutoIcons").checked;
+  storageSet("wisp.autoIcons", prefs.autoIcons ? "1" : "0");
+  if (prefs.autoIcons) {
+    state.iconsTried.clear();
+    void findMissingIcons();
+  }
+});
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", () => copyText(button.previousElementSibling.textContent.trim(), "Command copied"));
+}
+for (const choice of document.querySelectorAll('input[name="hostKind"]')) {
+  choice.addEventListener("change", () => {
+    for (const guide of document.querySelectorAll(".host-guide")) guide.hidden = guide.dataset.host !== choice.value;
+  });
+}
 $("copyPublicKey").addEventListener("click", () => copyText($("publicKey").textContent.trim(), "Key copied"));
 $("createKey").addEventListener("click", async () => {
   $("createKey").disabled = true;
@@ -2713,6 +2849,24 @@ $("settingsForm").addEventListener("submit", async (event) => {
     $("saveSettings").disabled = false;
   }
 });
+
+window.addEventListener("keydown", recordKey, true);
+$("shortcutList").addEventListener("click", (event) => {
+  const change = event.target.closest("[data-shortcut]");
+  const reset = event.target.closest("[data-reset]");
+  if (change) startRecording(change);
+  else if (reset) {
+    const taken = shortcuts.reset(reset.dataset.reset);
+    shortcutsChanged();
+    feedback("shortcutError", taken ? "The default is already used by “" + taken + "”. Change that one first." : "");
+  }
+});
+$("resetShortcuts").addEventListener("click", () => {
+  shortcuts.resetAll();
+  feedback("shortcutError", "");
+  shortcutsChanged();
+});
+$("settingsDialog").addEventListener("close", () => stopRecording());
 
 /* Dialogs */
 
@@ -2774,7 +2928,8 @@ window.addEventListener("wheel", (event) => {
 document.addEventListener("keydown", (event) => {
   if ($("workspace").hidden || !state.snapshot) return;
   const mod = event.ctrlKey || event.metaKey;
-  if (mod && event.key === ",") {
+  const is = (id) => shortcuts.matches(id, event);
+  if (is("settings") && (mod || !typing(event.target))) {
     event.preventDefault();
     if ($("settingsDialog").open) $("settingsDialog").close();
     else if (!document.querySelector("dialog[open]")) openSettings();
@@ -2788,40 +2943,36 @@ document.addEventListener("keydown", (event) => {
   }
   if (typing(event.target) || event.altKey) return;
   if (event.target.closest?.(".wisp-player")) return;
-  if (mod && event.key.toLowerCase() === "a") {
+  const key = event.key;
+  const current = focusedTileId();
+  if (is("selectAll")) {
     event.preventDefault();
     selectAll();
-    return;
-  }
-  if (mod) return;
-  const key = event.key;
-  const lower = key.toLowerCase();
-  const current = focusedTileId();
-  if (key === "/") {
+  } else if (is("search")) {
     event.preventDefault();
     $("search").focus();
     $("search").select();
-  } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)
+  } else if (!mod && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)
     && (event.target === document.body || event.target.closest(".library"))) {
     event.preventDefault();
     moveFocus(key, event.shiftKey);
-  } else if (lower === "m") {
+  } else if (is("sound")) {
     event.preventDefault();
     setHoverSound(!prefs.hoverSound, true);
-  } else if (lower === "x" && current) {
+  } else if (is("select") && current) {
     event.preventDefault();
     toggleSelect(current);
-  } else if (lower === "s" && (state.selection.size || current)) {
+  } else if (is("share") && (state.selection.size || current)) {
     event.preventDefault();
     if (state.selection.size) bulkShareMenu();
     else singleShareMenu(current);
-  } else if (lower === "c" && current && !state.selection.size) {
+  } else if (is("copy") && current && !state.selection.size) {
     const item = byId(current);
     if (canCopyLink(item)) {
       event.preventDefault();
       void copyLink(current);
     }
-  } else if (key === "Delete" || key === "Backspace") {
+  } else if (is("trash")) {
     if (state.selection.size) {
       event.preventDefault();
       trashSelection();
@@ -2829,10 +2980,10 @@ document.addEventListener("keydown", (event) => {
       event.preventDefault();
       void setTrashed([current], state.view !== "trash");
     }
-  } else if (key === "F2" && current && !byId(current)?.trashed) {
+  } else if (is("rename") && current && !byId(current)?.trashed) {
     event.preventDefault();
     void openClip(current).then(focusTitle);
-  } else if ((key === "ContextMenu" || (event.shiftKey && key === "F10")) && (current || state.selection.size)) {
+  } else if (!mod && (key === "ContextMenu" || (event.shiftKey && key === "F10")) && (current || state.selection.size)) {
     event.preventDefault();
     const id = current ?? [...state.selection][0];
     const rect = tileFor(id)?.getBoundingClientRect();

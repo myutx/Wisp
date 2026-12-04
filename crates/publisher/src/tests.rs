@@ -9,6 +9,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use tempfile::tempdir;
+use url::Url;
 use wisp_common::{Format, Manifest, Rendition, Visibility, MANIFEST, RENDITION_SCHEMA_VERSION};
 
 use super::{catalog, sftp::Sftp, Action, Edit, Encoder, Publisher, SshSettings, TranscodeOptions, VideoCodec};
@@ -476,6 +477,98 @@ fn rendition_publication_retries_an_interrupted_upload_and_cleans_up_all_version
     assert_eq!(fs::read_dir(&published)?.count(), 0);
     assert_eq!(fs::read_dir(&staging)?.count(), 0);
     assert_eq!(fs::read(&source)?, original);
+    Ok(())
+}
+
+#[test]
+fn steam_icons_fill_gaps_without_overriding_the_owner() -> Result<()> {
+    let root = tempdir()?;
+    let data = root.path().join("catalog");
+    let publisher = Publisher::open(&data)?;
+    publisher.create_owner(PASSWORD)?;
+    let token = publisher.owner_token()?;
+    for (folder, game) in [("one", "Portal 2"), ("two", "Our Own Game"), ("three", "Tom Clancy's Rainbow Six Siege")] {
+        let path = root.path().join(folder);
+        fs::create_dir(&path)?;
+        image_fixture(&path.join("frame.png"), "64x36")?;
+        publisher.add_folder(&token, path)?;
+        let added = publisher.snapshot()?.folders.into_iter().find(|entry| entry.path.ends_with(folder)).context("Folder")?;
+        publisher.set_folder_game(&added.id, game)?;
+    }
+    let loose = root.path().join("peak_summit.png");
+    image_fixture(&loose, "64x36")?;
+    publisher.add_files(&token, vec![loose])?;
+    publisher.scan()?;
+    let steam_icon = root.path().join("steam.jpg");
+    let own_icon = root.path().join("own.png");
+    image_fixture(&steam_icon, "32x32")?;
+    image_fixture(&own_icon, "80x80")?;
+    let jpeg = fs::read(&steam_icon)?;
+
+    let requests = RefCell::new(Vec::new());
+    let fetch = |url: &Url| -> Result<Vec<u8>> {
+        requests.borrow_mut().push(url.to_string());
+        if url.host_str() != Some("steamcommunity.com") {
+            return Ok(jpeg.clone());
+        }
+        Ok(match url.path() {
+            "/actions/SearchApps/Portal%202" => r#"[
+                {"appid":"1","name":"Portal 2 - The Final Hours","icon":"https://shared.fastly.steamstatic.com/wrong.jpg"},
+                {"appid":"620","name":"Portal 2","icon":"https://shared.fastly.steamstatic.com/portal.jpg"}]"#,
+            "/actions/SearchApps/PEAK" => r#"[
+                {"appid":"2","name":"PEAK","icon":"http://shared.fastly.steamstatic.com/plain.jpg"},
+                {"appid":"3","name":"Peak","icon":"https://steamstatic.com.example.net/icon.jpg"}]"#,
+            path if path.contains("Rainbow") => r#"[{"appid":"359550","name":"Tom Clancy's Rainbow Six® Siege","icon":"https://media.steampowered.com/siege.jpg"}]"#,
+            _ => "[]",
+        }.as_bytes().to_vec())
+    };
+
+    let search = publisher.find_game_icons_with(&fetch)?;
+    assert_eq!((search.found, search.problem), (2, None));
+    let games = || -> Result<Vec<String>> { Ok(publisher.snapshot()?.game_icons.into_iter().map(|icon| icon.game).collect()) };
+    assert_eq!(games()?, ["portal 2", "tom clancy's rainbow six siege"]);
+    let sent = requests.borrow().clone();
+    assert!(sent.contains(&"https://shared.fastly.steamstatic.com/portal.jpg".to_owned()));
+    assert!(!sent.iter().any(|url| url.contains("wrong") || url.contains("plain") || url.contains("example.net")));
+    let icons = data.join("game-icons");
+    assert_eq!(fs::read_dir(&icons)?.count(), 2, "downloads must not stay behind");
+    assert_eq!(png_size(&icons.join(format!("{}.png", publisher.snapshot()?.game_icons[0].id)))?, (128, 128));
+
+    // Every game was looked up once. A removed icon stays removed until the owner asks again.
+    publisher.remove_game_icon("Portal 2")?;
+    requests.borrow_mut().clear();
+    assert_eq!(publisher.find_game_icons_with(&fetch)?.found, 0);
+    assert!(requests.borrow().is_empty());
+    assert!(publisher.look_up_icon(&token, "Portal 2", true, &fetch)?);
+    assert!(!publisher.look_up_icon(&token, "Our Own Game", true, &fetch)?);
+    assert_eq!(games()?.len(), 2);
+
+    // An unreachable Steam leaves the game for later.
+    let later = root.path().join("hades_run.png");
+    image_fixture(&later, "64x36")?;
+    publisher.add_files(&token, vec![later.clone()])?;
+    let items = publisher.snapshot()?;
+    let capture = items.items.iter().find(|item| item.filename == "hades_run.png").context("Capture")?;
+    publisher.edit(&capture.id, Edit { title: "Run".into(), tags: Vec::new(), game: "Hades".into() })?;
+    let offline = |_: &Url| -> Result<Vec<u8>> { anyhow::bail!("offline") };
+    let search = publisher.find_game_icons_with(&offline)?;
+    assert_eq!(search.found, 0);
+    assert!(search.problem.is_some_and(|problem| problem.contains("offline")));
+
+    // An image the owner picks while Wisp is looking wins.
+    let racing = |url: &Url| -> Result<Vec<u8>> {
+        if url.host_str() == Some("steamcommunity.com") {
+            return Ok(br#"[{"appid":"1145360","name":"Hades","icon":"https://shared.fastly.steamstatic.com/hades.jpg"}]"#.to_vec());
+        }
+        publisher.set_game_icon(&token, "Hades", &own_icon)?;
+        Ok(jpeg.clone())
+    };
+    assert_eq!(publisher.find_game_icons_with(&racing)?.found, 0);
+    assert_eq!(games()?.len(), 3);
+    assert_eq!(fs::read_dir(&icons)?.count(), 3);
+
+    publisher.lock()?;
+    assert!(publisher.find_game_icons_with(&fetch).is_err());
     Ok(())
 }
 

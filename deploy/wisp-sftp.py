@@ -80,7 +80,7 @@ async def serve(address, port, root, host_key, publisher_key):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bind", required=True, help="LAN IP address and TCP port")
+    parser.add_argument("--bind", required=True, help="IP address and TCP port to listen on")
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--host-key", type=Path, required=True)
     parser.add_argument("--publisher-key", type=Path, required=True)

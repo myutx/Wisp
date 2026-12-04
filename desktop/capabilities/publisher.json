@@ -8,7 +8,7 @@
     "allow-owner-status", "allow-create-owner", "allow-unlock", "allow-lock",
     "allow-snapshot", "allow-scan", "allow-pick-folder", "allow-pick-files",
     "allow-pick-ssh-key", "allow-publisher-public-key", "allow-create-publisher-key",
-    "allow-probe-fingerprint", "allow-test-connection", "allow-pick-game-icon", "allow-remove-game-icon",
+    "allow-probe-fingerprint", "allow-test-connection", "allow-pick-game-icon", "allow-remove-game-icon", "allow-find-game-icons", "allow-find-game-icon",
     "allow-folder-rule", "allow-remove-folder",
     "allow-save-settings", "allow-edit", "allow-trash", "allow-inspect",
     "allow-publish", "allow-transcode-capture", "allow-unpublish", "allow-retry", "allow-retry-cleanup",
