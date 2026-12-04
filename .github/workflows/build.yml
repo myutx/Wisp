@@ -42,13 +42,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux WebView and packaging dependencies
+      - name: Install Linux WebView, packaging, and test dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libfuse2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev libfuse2t64 gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav ffmpeg openssh-sftp-server
+      - name: Install Windows FFmpeg and OpenSSH test tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
+              !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed.' }
+          }
+          Get-Command ffmpeg, ffprobe -ErrorAction Stop | Out-Null
+
+          $sftpServer = Join-Path $env:WINDIR 'System32\OpenSSH\sftp-server.exe'
+          if (!(Test-Path -LiteralPath $sftpServer -PathType Leaf)) {
+            Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'
+          }
+          if (!(Test-Path -LiteralPath $sftpServer -PathType Leaf)) {
+            throw "OpenSSH SFTP server was not found at $sftpServer."
+          }
+          "WISP_SFTP_SERVER=$sftpServer" >> $env:GITHUB_ENV
+      - name: Test workspace
+        run: cargo test --workspace --locked
+      - name: Build Windows gallery
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -p wisp-gallery
+      - name: Upload Windows gallery
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wisp-gallery-windows-amd64
+          path: target/release/wisp-gallery.exe
+          if-no-files-found: error
       - name: Install cargo-tauri
         run: cargo install tauri-cli --version "^2" --locked
+      - name: Fix WebKit compositor precision for the AppImage
+        if: runner.os == 'Linux'
+        run: sudo python3 desktop/scripts/patch-webkit-precision.py /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0
       - name: Package publisher
         working-directory: desktop
         env:

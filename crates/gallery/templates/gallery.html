@@ -1,57 +1,90 @@
 {% extends "base.html" %}
-{% from "cards.html" import grid %}
+{% from "cards.html" import grid, copy_link %}
 {% block title %}{% if active_tag %}{{ active_tag }} · {% endif %}Wisp Gallery{% endblock %}
-{% block gallery_current %}{% if not active_tag %}aria-current="page"{% endif %}{% endblock %}
 {% block content %}
-<section class="intro" aria-labelledby="gallery-title">
-  <div class="intro-main">
-    {% if active_tag %}<a class="back-link" href="/">← All captures</a>{% endif %}
-    <h1 id="gallery-title">{% if active_tag %}{{ active_tag }}{% else %}Capture <em>gallery</em>{% endif %}</h1>
-    <p class="library-count">
-      <span>{{ videos }} {% if videos == 1 %}clip{% else %}clips{% endif %}</span>
-      <span>{{ images }} {% if images == 1 %}screenshot{% else %}screenshots{% endif %}</span>
-    </p>
-  </div>
-</section>
-<section class="collection" aria-labelledby="results-title">
-  <div class="toolbar">
-    <nav class="switcher" aria-label="Media type">
-      <a href="{{ all_url }}" {% if not kind %}aria-current="page"{% endif %}>All</a>
-      <a href="{{ clips_url }}" {% if kind == "video" %}aria-current="page"{% endif %}>Clips</a>
-      <a href="{{ stills_url }}" {% if kind == "image" %}aria-current="page"{% endif %}>Screenshots</a>
-    </nav>
-    <form method="get" action="{{ form_path }}" class="search">
-      {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
-      <label class="visually-hidden" for="q">Search by title or tag</label>
-      <span class="search-icon" aria-hidden="true"></span>
-      <input type="search" id="q" name="q" value="{{ q }}" maxlength="120" placeholder="Search titles or tags">
-      <button type="submit" class="search-submit">Search</button>
-    </form>
+{% if lead %}
+<article class="wisp-feature">
+  <a class="feature-link" href="/watch/{{ lead.id }}">
+    <span class="feature-media">
+      <img src="/thumbnail/{{ lead.id }}" width="1280" height="720" fetchpriority="high" decoding="async" alt="">
+    </span>
+    <span class="feature-copy">
+      <strong class="feature-title">{{ lead.title }}</strong>
+      <span class="feature-meta">
+        <span class="feature-kind">{% if lead.video %}<svg class="icon icon-filled" aria-hidden="true"><use href="#i-play"/></svg>Watch the latest clip{% else %}<svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>View the latest screenshot{% endif %}</span>
+        <time datetime="{{ lead.timestamp }}">{{ lead.date }}</time>
+        {% if lead.tags %}<span>{{ lead.tags[0].name }}</span>{% endif %}
+      </span>
+    </span>
+  </a>
+  {{ copy_link(lead, "feature-copy-action") }}
+</article>
+{% endif %}
+
+<header class="gallery-heading">
+  <h1>{% if active_tag %}{{ active_tag }}{% else %}Capture library{% endif %}</h1>
+  <p class="gallery-count">{{ count }} {% if count == 1 %}capture{% else %}captures{% endif %}</p>
+</header>
+
+<form method="get" action="{{ form_path }}" class="gallery-toolbar" role="search" aria-label="Filter captures">
+  {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  <nav class="segmented" aria-label="Media type">
+    <a href="{{ all_url }}" {% if not kind %}aria-current="page"{% endif %}>All</a>
+    <a href="{{ clips_url }}" {% if kind == "video" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>Clips</a>
+    <a href="{{ stills_url }}" {% if kind == "image" %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Screenshots</a>
+  </nav>
+  <div class="search">
+    <label class="visually-hidden" for="q">Search by title or tag</label>
+    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+    <input class="dl-field" type="search" id="q" name="q" value="{{ q }}" maxlength="120" placeholder="Search titles or tags">
+    <button class="visually-hidden" type="submit">Search</button>
   </div>
   {% if tags %}
-  <nav class="tags" aria-label="Browse by tag">
-    {% for tag in tags %}
-      <a href="{{ tag.url }}" {% if active_tag == tag.name %}aria-current="page"{% endif %}>{{ tag.name }} <span>{{ tag.count }}</span></a>
-    {% endfor %}
-  </nav>
-  {% endif %}
-  <div class="section-heading">
-    <h2 id="results-title">{% if q %}Search results{% elif active_tag %}Tagged captures{% else %}Recent captures{% endif %}</h2>
-    <span>{{ count }} {% if count == 1 %}capture{% else %}captures{% endif %}</span>
+  <div class="toolbar-select">
+    <label class="visually-hidden" for="gallery-tag">Tag</label>
+    <select class="dl-field" id="gallery-tag" name="tag">
+      <option value="" data-path="/">All tags</option>
+      {% for tag in tags %}
+      <option value="{{ tag.name }}" data-path="{{ tag.url }}"{% if active_tag == tag.name %} selected{% endif %}>{{ tag.name }} ({{ tag.count }})</option>
+      {% endfor %}
+    </select>
   </div>
+  {% endif %}
+  <div class="toolbar-select">
+    <label class="visually-hidden" for="sort">Sort captures</label>
+    <select class="dl-field" id="sort" name="sort">
+      <option value=""{% if not sort %} selected{% endif %}>Newest</option>
+      <option value="oldest"{% if sort == "oldest" %} selected{% endif %}>Oldest</option>
+    </select>
+  </div>
+  <button class="dl-button sound-toggle" data-variant="ghost" type="button" id="hover-sound" aria-pressed="false" title="Play sound when you hover a clip" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#i-volume-off"/></svg><span class="sound-toggle-label">Preview sound</span>
+  </button>
+</form>
+
+<section class="gallery-results" aria-label="Capture results">
   {% if items %}
-    {{ grid(items) }}
-  {% else %}
-    <div class="empty">
-      <h3>{% if q or kind %}No matching captures{% else %}No captures yet{% endif %}</h3>
-      {% if q or kind %}<a class="dl-button" data-variant="secondary" href="{{ form_path }}">Clear filters</a>{% endif %}
+    {% if q or kind %}
+    <p class="results-note">{% if q %}Results for “{{ q }}”{% else %}Filtered results{% endif %} <a class="gallery-clear" href="{{ clear_url }}">Clear filters</a></p>
+    {% endif %}
+    {{ grid(items, watch_query) }}
+  {% elif not lead %}
+    <div class="wisp-empty gallery-empty">
+      <span class="empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-{% if q or kind %}search{% else %}library{% endif %}"/></svg></span>
+      <h2>{% if q or kind %}No matching captures{% else %}No captures yet{% endif %}</h2>
+      {% if q or kind %}
+        <p>Try a different title or tag.</p>
+        <a class="dl-button" data-variant="secondary" href="{{ clear_url }}">Clear filters</a>
+      {% else %}
+        <p>Published clips and screenshots appear here.</p>
+      {% endif %}
     </div>
   {% endif %}
   {% if pages > 1 %}
-  <nav class="pagination" aria-label="Gallery pages">
-    {% if prev %}<a class="dl-button" data-variant="secondary" href="{{ prev }}">← Previous</a>{% endif %}
-    <span>Page {{ page }} of {{ pages }}</span>
-    {% if next %}<a class="dl-button" data-variant="secondary" href="{{ next }}">Next →</a>{% endif %}
+  <nav class="wisp-pagination" aria-label="Gallery pages">
+    {% if prev %}<a class="dl-button" data-variant="secondary" href="{{ prev }}"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>Previous</a>{% endif %}
+    <span class="tabular">Page {{ page }} of {{ pages }}</span>
+    {% if next %}<a class="dl-button" data-variant="secondary" href="{{ next }}">Next<svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}
   </nav>
   {% endif %}
 </section>

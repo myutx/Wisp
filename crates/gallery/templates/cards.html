@@ -1,21 +1,47 @@
-{% macro grid(items) %}
-<ul class="capture-grid" role="list">
+{% macro copy_link(item, extra_class="") %}
+<button class="copy-action{% if extra_class %} {{ extra_class }}{% endif %}" type="button" data-copy-link="{{ item.watch_url }}" aria-label="Copy link to {{ item.title }}" title="Copy link" hidden>
+  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+</button>
+{% endmacro %}
+
+{% macro grid(items, watch_query) %}
+<ul class="tiles" role="list">
   {% for item in items %}
-  <li class="capture">
-    <a class="capture-link" href="/watch/{{ item.id }}">
-      <div class="cover">
+  <li class="wisp-card">
+    <div class="tile-body">
+      <span class="tile-media"{% if item.video %} data-preview="/media/{{ item.id }}"{% endif %}>
         <img src="/thumbnail/{{ item.id }}" width="640" height="360" loading="lazy" decoding="async" alt="">
-        <span class="kind-label">
-          {% if item.video %}<span class="play" aria-hidden="true"></span> Clip
-          {% else %}<span class="still-icon" aria-hidden="true"></span> Screenshot{% endif %}
+        {% if item.video %}<span class="tile-play"><svg class="icon icon-filled" aria-hidden="true"><use href="#i-play"/></svg></span>{% endif %}
+      </span>
+      <span class="tile-text">
+        <a class="tile-title tile-link" href="/watch/{{ item.id }}{{ watch_query }}">{{ item.title }}</a>
+        <span class="tile-meta">
+          {% if item.tags %}<a class="tile-tag" href="{{ item.tags[0].url }}">{{ item.tags[0].name }}</a>{% else %}<span>{% if item.video %}Clip{% else %}Screenshot{% endif %}</span>{% endif %}
+          <time datetime="{{ item.timestamp }}">{{ item.date }}</time>
         </span>
-      </div>
-      <h3>{{ item.title }}</h3>
-    </a>
-    <div class="capture-byline">
-      {% if item.tags %}<a class="card-tag" href="{{ item.tags[0].url }}">{{ item.tags[0].name }}</a>{% endif %}
-      <time datetime="{{ item.timestamp }}">{{ item.date }}</time>
+      </span>
     </div>
+    {{ copy_link(item) }}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro related_list(items, watch_query) %}
+<ul class="related-list" role="list">
+  {% for item in items %}
+  <li>
+    <a class="related-link" href="/watch/{{ item.id }}{{ watch_query }}">
+      <span class="related-thumb">
+        <img src="/thumbnail/{{ item.id }}" width="640" height="360" loading="lazy" decoding="async" alt="">
+        {% if item.video %}<span class="tile-play"><svg class="icon icon-filled" aria-hidden="true"><use href="#i-play"/></svg></span>{% endif %}
+      </span>
+      <span class="related-text">
+        <strong>{{ item.title }}</strong>
+        <span class="related-kind">{% if item.video %}Clip{% else %}Screenshot{% endif %}</span>
+      </span>
+    </a>
+    {{ copy_link(item) }}
   </li>
   {% endfor %}
 </ul>

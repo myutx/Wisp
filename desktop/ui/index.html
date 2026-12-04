@@ -4,197 +4,674 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wisp Publisher</title>
+  <meta name="theme-color" content="#080808">
+  <link rel="icon" type="image/png" sizes="32x32" href="wisp-favicon.png">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="wisp-favicon.svg">
   <link rel="stylesheet" href="design-tokens.css">
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="select.css">
+  <link rel="stylesheet" href="video-player.css">
   <link rel="stylesheet" href="publisher.css">
+  <script src="select.js" defer></script>
+  <script src="video-player.js" defer></script>
   <script src="publisher.js" defer></script>
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand"><span class="brandmark" aria-hidden="true"></span><span>Wisp</span><span class="brand-detail">Publisher</span></div>
-    <div class="top-actions" id="topActions" hidden>
-      <button class="quiet" id="settingsButton" type="button">Settings</button>
-      <button class="quiet" id="lockButton" type="button">Lock</button>
-    </div>
-  </header>
+<body class="publisher">
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10.5a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20.5V16h-4.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15h-.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.6v14.8a.8.8 0 0 0 1.2.7l12-7.4a.8.8 0 0 0 0-1.4l-12-7.4a.8.8 0 0 0-1.2.7z"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-4.6-4.6a1.5 1.5 0 0 0-2.1 0L5 19.5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/></symbol>
+    <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5"/></symbol>
+    <symbol id="i-transcode" viewBox="0 0 24 24"><path d="m17 3 4 4-4 4"/><path d="M3 11v-.5A3.5 3.5 0 0 1 6.5 7H21"/><path d="m7 21-4-4 4-4"/><path d="M21 13v.5a3.5 3.5 0 0 1-3.5 3.5H3"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16.5h.01"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12C4 8.4 7.6 5.5 12 5.5s8 2.9 9.5 6.5c-1.5 3.6-5.1 6.5-9.5 6.5S4 15.6 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 5.1A9.7 9.7 0 0 1 12 5c5 0 8.6 4.4 9.6 7a12 12 0 0 1-2.8 3.9"/><path d="M6.6 6.6C4.4 8 2.9 10.1 2.4 12c1 2.6 4.6 7 9.6 7a9.4 9.4 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.3"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M7.5 6h9a5.5 5.5 0 0 1 5.4 6.5l-.8 4.2a2.5 2.5 0 0 1-4.3 1.2L14.5 15.5h-5L7.2 17.9a2.5 2.5 0 0 1-4.3-1.2l-.8-4.2A5.5 5.5 0 0 1 7.5 6z"/><path d="M8 9.5v4M6 11.5h4M15.5 11h.01M17.5 13h.01"/></symbol>
+    <symbol id="i-grid-small" viewBox="0 0 24 24"><rect x="4" y="4" width="4.5" height="4.5" rx="1"/><rect x="9.75" y="4" width="4.5" height="4.5" rx="1"/><rect x="15.5" y="4" width="4.5" height="4.5" rx="1"/><rect x="4" y="9.75" width="4.5" height="4.5" rx="1"/><rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1"/><rect x="15.5" y="9.75" width="4.5" height="4.5" rx="1"/><rect x="4" y="15.5" width="4.5" height="4.5" rx="1"/><rect x="9.75" y="15.5" width="4.5" height="4.5" rx="1"/><rect x="15.5" y="15.5" width="4.5" height="4.5" rx="1"/></symbol>
+    <symbol id="i-grid-large" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10.31 5.21 10.61 2.70 13.39 2.70 13.69 5.21 15.61 6.00 17.59 4.44 19.56 6.41 18.00 8.39 18.79 10.31 21.30 10.61 21.30 13.39 18.79 13.69 18.00 15.61 19.56 17.59 17.59 19.56 15.61 18.00 13.69 18.79 13.39 21.30 10.61 21.30 10.31 18.79 8.39 18.00 6.41 19.56 4.44 17.59 6.00 15.61 5.21 13.69 2.70 13.39 2.70 10.61 5.21 10.31 6.00 8.39 4.44 6.41 6.41 4.44 8.39 6.00Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6"/><path d="M18 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4"/><path d="m10.9 12.6 8.6-8.6M16.5 7l2.5 2.5M14 9.5l2 2"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M13 15h4"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10.5 10h.01M14.5 10h.01M18 10h.01M7 14h10"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01"/></symbol>
+  </svg>
 
   <main class="owner" id="ownerScreen">
-    <form class="owner-card" id="ownerForm">
-      <span class="brandmark owner-mark" aria-hidden="true"></span>
+    <div class="owner-art" aria-hidden="true">
+      <svg class="owner-wisp" viewBox="6 30 90 58" preserveAspectRatio="xMidYMid meet">
+        <path class="owner-wisp-line" pathLength="1000" d="M10 34 27.63 39.88 35.03 63 45 43 57 43 66.97 63 74.37 39.88 92 34 76 84 60.68 84 51 64.59 41.32 84 26 84Z"/>
+        <path class="owner-wisp-glow" pathLength="1000" d="M10 34 27.63 39.88 35.03 63 45 43 57 43 66.97 63 74.37 39.88 92 34 76 84 60.68 84 51 64.59 41.32 84 26 84Z"/>
+        <path class="owner-wisp-light" pathLength="1000" d="M10 34 27.63 39.88 35.03 63 45 43 57 43 66.97 63 74.37 39.88 92 34 76 84 60.68 84 51 64.59 41.32 84 26 84Z"/>
+      </svg>
+    </div>
+    <img class="owner-wordmark" src="wisp-wordmark.svg" width="240" height="112" alt="Wisp">
+    <form class="owner-panel" id="ownerForm">
       <h1 id="ownerTitle">Opening Wisp</h1>
-      <p class="muted" id="ownerHelp" hidden></p>
+      <p class="owner-help" id="ownerHelp" hidden></p>
       <fieldset class="owner-fields" id="ownerFields" disabled hidden>
-        <label for="password">Owner password</label>
-        <input class="dl-field" id="password" type="password" maxlength="1024" required>
-        <div id="confirmGroup" hidden>
-          <label for="confirmPassword">Confirm password</label>
-          <input class="dl-field" id="confirmPassword" type="password" maxlength="1024" autocomplete="new-password">
+        <label class="field-label" for="password">Password</label>
+        <div class="password-field">
+          <input class="dl-field" id="password" type="password" maxlength="1024" required aria-describedby="capsHint">
+          <button class="icon-button" id="revealPassword" type="button" aria-label="Show password" aria-pressed="false" title="Show password">
+            <svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>
+          </button>
         </div>
-        <button class="dl-button" type="submit" id="ownerSubmit">Unlock</button>
+        <div class="owner-confirm" id="confirmGroup" hidden>
+          <label class="field-label" for="confirmPassword">Type it again</label>
+          <input class="dl-field" id="confirmPassword" type="password" maxlength="1024" autocomplete="new-password">
+          <p class="owner-rule" id="lengthRule"><svg class="icon" aria-hidden="true"><use href="#i-check-circle"/></svg><span>At least 12 characters</span></p>
+        </div>
+        <p class="owner-caps" id="capsHint" hidden>Caps Lock is on</p>
+        <button class="dl-button" data-size="large" type="submit" id="ownerSubmit">Unlock</button>
       </fieldset>
       <p class="error" role="alert" id="ownerError" hidden></p>
     </form>
+    <p class="owner-foot" id="ownerFoot">Your captures, keys and password stay on this PC.</p>
   </main>
 
-  <main class="workspace" id="workspace" hidden>
-    <aside class="sidebar" aria-label="Library navigation">
-      <div class="sidebar-heading">Library</div>
-      <nav id="sections" aria-label="Capture collections">
-        <button class="nav-row" type="button" data-view="recent" aria-current="page"><span class="nav-glyph grid-glyph" aria-hidden="true"></span><span>All captures</span><small id="recentCount"></small></button>
-        <button class="nav-row" type="button" data-view="published"><span class="nav-glyph published-glyph" aria-hidden="true"></span><span>Published</span><small id="publishedCount"></small></button>
-        <button class="nav-row" type="button" data-view="trash"><span class="nav-glyph trash-glyph" aria-hidden="true"></span><span>Trash</span><small id="trashCount"></small></button>
-      </nav>
-      <div class="watched">
-        <div class="sidebar-heading folder-heading"><span>Watched folders</span><button class="icon-button" id="sidebarFolderButton" type="button" aria-label="Add watched folder">+</button></div>
-        <div id="folders"></div>
+  <div class="app" id="workspace" hidden>
+    <nav class="sidebar" aria-label="Wisp">
+      <div class="sidebar-brand">
+        <img class="wisp-wordmark" src="wisp-wordmark.svg" width="240" height="112" alt="Wisp">
+        <span class="sidebar-product">Publisher</span>
       </div>
-      <div class="host-status" id="hostStatus"></div>
-    </aside>
 
-    <section class="library" aria-labelledby="libraryTitle">
-      <div class="library-header">
-        <div>
-          <h1 id="libraryTitle">Recent captures</h1>
-          <p class="muted" id="captionCount"></p>
+      <div class="sidebar-scroll">
+        <div class="nav-group" id="sections" role="list" aria-label="Collections">
+          <button class="nav-item" type="button" data-view="recent" aria-current="page">
+            <svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span class="nav-label">Library</span><span class="nav-count" id="recentCount"></span>
+          </button>
+          <button class="nav-item" type="button" data-view="published">
+            <svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><span class="nav-label">Published</span><span class="nav-count" id="publishedCount"></span>
+          </button>
+          <button class="nav-item" type="button" data-view="trash">
+            <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span class="nav-label">Trash</span><span class="nav-count" id="trashCount"></span>
+          </button>
         </div>
-        <div class="library-actions">
-          <button class="dl-button secondary" id="folderButton" type="button">Add folder</button>
-          <button class="dl-button" id="fileButton" type="button"><span aria-hidden="true">+</span> Add files</button>
-        </div>
-      </div>
-      <div class="library-filters">
-        <label class="search">
-          <span class="visually-hidden">Search titles or tags</span>
-          <span class="search-icon" aria-hidden="true"></span>
-          <input class="dl-field" id="search" type="search" maxlength="120" placeholder="Search titles or tags">
-        </label>
-        <label><span class="visually-hidden">Media type</span>
-          <select class="dl-field kind-select" id="kindFilter">
-            <option value="">All media</option><option value="video">Clips</option><option value="image">Screenshots</option>
-          </select>
-        </label>
-        <button class="quiet" type="button" id="rescanButton">Rescan</button>
-      </div>
-      <p class="feedback" id="libraryNotice" role="status" hidden></p>
-      <div class="library-empty" id="libraryEmpty" hidden>
-        <div class="empty-symbol" aria-hidden="true"></div>
-        <h2 id="emptyTitle"></h2>
-        <p id="emptyHelp" class="muted"></p>
-        <button id="emptyAction" class="dl-button secondary" type="button" hidden></button>
-      </div>
-      <ul class="capture-grid" id="captureGrid" role="list"></ul>
-      <nav id="pagination" class="pagination" aria-label="Capture pages" hidden>
-        <button class="quiet" id="previousPage" type="button">← Previous</button>
-        <span id="pagePosition" class="muted"></span>
-        <button class="quiet" id="nextPage" type="button">Next →</button>
-      </nav>
-    </section>
 
-    <aside class="inspector" aria-labelledby="inspectorTitle">
-      <div class="inspector-header">
-        <h2 id="inspectorTitle" tabindex="-1">Capture details</h2>
-        <button class="quiet" id="closeInspector" type="button" hidden>Close</button>
-      </div>
-      <div id="inspectorEmpty" class="inspector-empty">
-        <span class="empty-symbol" aria-hidden="true"></span><p class="muted">Select a capture to preview and edit it.</p>
-      </div>
-      <div id="detail" hidden>
-        <div class="preview" id="preview"><p class="muted" id="previewMessage"></p></div>
-        <div class="record-meta">
-          <span id="recordKind"></span><time id="recordDate"></time><span class="badge" id="recordVisibility"></span>
-        </div>
-        <p class="filename" id="filename"></p>
-        <form id="editForm">
-          <label for="displayTitle">Display title</label>
-          <input class="dl-field" id="displayTitle" maxlength="160" required>
-          <label for="game">Game tag</label>
-          <input class="dl-field" id="game" maxlength="40" aria-describedby="gameHint">
-          <p id="gameHint" class="hint"></p>
-          <label for="tags">Other tags</label>
-          <input class="dl-field" id="tags" aria-describedby="tagsHint" placeholder="Highlights, co-op">
-          <p class="hint" id="tagsHint">Separate tags with commas.</p>
-          <button class="dl-button secondary" type="submit" id="saveEdit">Save locally</button>
-        </form>
-
-        <section class="share" aria-labelledby="shareTitle">
-          <h3 id="shareTitle">Sharing</h3>
-          <div id="shareControls">
-            <label for="visibility">Share as</label>
-            <select id="visibility" class="dl-field">
-              <option value="public">Public</option><option value="unlisted">Unlisted</option>
-            </select>
-            <p class="hint" id="visibilityHelp"></p>
-            <button class="dl-button" id="publishButton" type="button">Publish to gallery</button>
-          </div>
-          <div class="transfer" id="transfer" hidden>
-            <p id="transferStatus" role="status"></p>
-            <progress id="transferProgress" aria-label="Upload progress" max="100" hidden></progress>
-          </div>
-          <p class="error" id="detailError" role="alert" hidden></p>
-          <p class="feedback" id="detailNotice" role="status" hidden></p>
-          <div class="share-row">
-            <button class="dl-button secondary" id="retryButton" type="button" hidden>Retry</button>
-            <button class="dl-button secondary" id="copyButton" type="button" hidden>Copy link</button>
-            <button class="quiet critical" id="unpublishButton" type="button" hidden>Unpublish</button>
-          </div>
-          <div class="transfer" id="cleanup" hidden>
-            <p id="cleanupText" class="hint"></p>
-            <button class="quiet" id="cleanupButton" type="button">Retry cleanup</button>
-          </div>
+        <section class="nav-group" aria-labelledby="gamesHeading" id="gamesGroup">
+          <h2 class="nav-heading" id="gamesHeading">Games</h2>
+          <div id="gameList"></div>
         </section>
-        <div class="local-action">
-          <button class="quiet" id="trashButton" type="button">Move to Trash</button>
-          <p class="hint" id="trashHint">The source file stays in its folder.</p>
+
+        <section class="nav-group" aria-labelledby="foldersHeading" id="foldersGroup">
+          <div class="nav-heading-row">
+            <h2 class="nav-heading" id="foldersHeading">Watched folders</h2>
+            <button class="icon-button" data-size="small" id="rescanButton" type="button" aria-label="Rescan folders" title="Rescan folders">
+              <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+            </button>
+            <button class="icon-button" data-size="small" id="folderButton" type="button" aria-label="Add a folder" title="Add a folder">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+            </button>
+          </div>
+          <div id="folders"></div>
+        </section>
+      </div>
+
+      <div class="sidebar-foot">
+        <button class="host-status" id="hostStatus" type="button" aria-haspopup="dialog">
+          <span class="status-dot" id="hostDot" data-state="off"></span>
+          <span class="host-text"><span id="hostLabel">Gallery</span><small id="hostDetail"></small></span>
+        </button>
+        <button class="icon-button" id="settingsButton" type="button" aria-label="Settings" title="Settings (Ctrl+,)" aria-haspopup="dialog">
+          <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
+        </button>
+        <button class="icon-button" id="lockButton" type="button" aria-label="Lock Wisp" title="Lock Wisp">
+          <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
+        </button>
+      </div>
+    </nav>
+
+    <section class="panel" aria-labelledby="libraryTitle">
+      <header class="panel-head">
+        <div class="panel-title">
+          <h1 id="libraryTitle">Library</h1>
+          <span class="panel-count" id="captionCount" aria-live="polite"></span>
+        </div>
+        <div class="panel-actions">
+          <div class="search" role="search">
+            <label class="visually-hidden" for="search">Search titles, games or tags</label>
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input class="dl-field" id="search" type="search" maxlength="120" placeholder="Search titles, games or tags" autocomplete="off">
+            <kbd aria-hidden="true">/</kbd>
+            <button class="search-clear" id="searchClear" type="button" aria-label="Clear search" title="Clear search" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <button class="dl-button" id="fileButton" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add files
+          </button>
+        </div>
+      </header>
+
+      <div class="panel-filters" id="panelFilters" aria-label="Filter captures" role="group">
+        <div class="segmented" id="kindFilter" role="group" aria-label="Media type">
+          <button type="button" data-kind="" aria-pressed="true">All</button>
+          <button type="button" data-kind="video" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>Clips</button>
+          <button type="button" data-kind="image" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>Screenshots</button>
+        </div>
+        <button class="filter-chip" id="gameChip" type="button" hidden>
+          <span class="game-mark" id="gameChipMark" aria-hidden="true"></span><span id="gameChipLabel"></span><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+        <button class="filter-clear" id="clearFilters" type="button" hidden>Clear filters</button>
+        <span class="filters-spacer"></span>
+        <button class="toolbar-toggle" id="soundToggle" type="button" aria-pressed="false" title="Sound in hover previews (M)">
+          <svg class="icon" aria-hidden="true"><use id="soundToggleIcon" href="#i-volume-off"/></svg><span class="toolbar-toggle-label">Preview sound</span>
+        </button>
+        <div class="sort">
+          <label class="visually-hidden" for="sortFilter">Sort captures</label>
+          <select class="dl-field" id="sortFilter">
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select>
+        </div>
+        <div class="size-control">
+          <svg class="icon" aria-hidden="true"><use href="#i-grid-small"/></svg>
+          <label class="visually-hidden" for="tileSize">Thumbnail size</label>
+          <input id="tileSize" type="range" min="10" max="26" step="1" value="15">
+          <svg class="icon" aria-hidden="true"><use href="#i-grid-large"/></svg>
         </div>
       </div>
-    </aside>
-  </main>
 
-  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
-    <form id="settingsForm">
-      <div class="dialog-top"><h2 id="settingsTitle">Gallery connection</h2><button class="quiet" data-close="settingsDialog" type="button">Close</button></div>
-      <div class="form-grid address">
-        <div><label for="host">SFTP host</label><input class="dl-field" id="host" placeholder="192.168.1.50" required></div>
-        <div><label for="port">Port</label><input class="dl-field" id="port" type="number" min="1" max="65535" value="22" required></div>
-      </div>
-      <label for="account">SFTP account</label>
-      <input class="dl-field" id="account" placeholder="wisp-publisher" required>
-      <label for="keyPath">SSH private key</label>
-      <div class="paired">
-        <input class="dl-field" id="keyPath" readonly required>
-        <button class="dl-button secondary" id="keyButton" type="button">Choose key</button>
-      </div>
-      <label for="fingerprint">Server fingerprint</label>
-      <input class="dl-field" id="fingerprint" placeholder="SHA256:…" required>
-      <label for="publicUrl">Gallery URL</label>
-      <input class="dl-field" id="publicUrl" type="url" placeholder="https://clips.example.com" required>
-      <p class="hint">Share links use this address. Uploads go to the SFTP host above.</p>
-      <p class="error" role="alert" id="settingsError" hidden></p>
-      <button class="dl-button" id="saveSettings" type="submit">Save connection</button>
-    </form>
-  </dialog>
+      <div class="panel-body">
+        <div class="library" id="library" tabindex="-1">
+          <div class="setup-banner" id="setupBanner" hidden>
+            <span class="setup-banner-icon" aria-hidden="true"><svg class="icon"><use href="#i-server"/></svg></span>
+            <p><strong>Connect your gallery to start sharing.</strong> <span>It takes three steps and a few minutes.</span></p>
+            <button class="dl-button" data-size="small" id="setupBannerButton" type="button">Set up gallery</button>
+            <button class="icon-button" id="setupBannerDismiss" type="button" aria-label="Hide this reminder" title="Hide this reminder">
+              <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="wisp-empty" id="libraryEmpty" hidden>
+            <span class="empty-icon" aria-hidden="true"><svg class="icon"><use id="emptyIcon" href="#i-library"/></svg></span>
+            <h2 id="emptyTitle"></h2>
+            <p id="emptyHelp"></p>
+            <button id="emptyAction" class="dl-button" data-variant="secondary" type="button" hidden></button>
+          </div>
+          <div class="tile-groups" id="captureCards" aria-label="Captures"></div>
+          <div class="load-more" id="loadMore" aria-hidden="true"></div>
+        </div>
 
-  <dialog id="folderDialog" aria-labelledby="folderTitle">
-    <form id="folderForm">
-      <div class="dialog-top"><h2 id="folderTitle">Watched folder</h2><button class="quiet" data-close="folderDialog" type="button">Close</button></div>
-      <p id="folderPath" class="filename"></p>
-      <label for="folderGame">Default game tag</label>
-      <input class="dl-field" id="folderGame" maxlength="40" placeholder="Use the filename prefix">
-      <p class="hint">A capture’s game tag takes priority over this rule.</p>
-      <p class="error" role="alert" id="folderError" hidden></p>
-      <div class="dialog-actions">
-        <button class="dl-button" type="submit">Save rule</button>
-        <button class="quiet critical" id="removeFolder" type="button">Stop watching</button>
+        <div class="selection-bar" id="selectionBar" role="toolbar" aria-label="Selected captures" hidden>
+          <button class="icon-button" id="selectionClear" type="button" aria-label="Clear selection" title="Clear selection (Esc)">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+          <span class="selection-count tabular" id="selectionCount" aria-live="polite"></span>
+          <span class="selection-divider" aria-hidden="true"></span>
+          <div class="selection-actions" id="selectionActions">
+            <button class="selection-action" id="bulkShare" type="button" aria-haspopup="menu">
+              <svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Share<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+            </button>
+            <button class="selection-action" id="bulkOrganize" type="button" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg>Game and tags
+            </button>
+            <button class="selection-action" id="bulkUnpublish" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-eye-off"/></svg>Unpublish
+            </button>
+            <button class="selection-action" id="bulkTrash" type="button" data-tone="danger">
+              <svg class="icon" aria-hidden="true"><use id="bulkTrashIcon" href="#i-trash"/></svg><span id="bulkTrashLabel">Trash</span>
+            </button>
+          </div>
+          <div class="selection-progress" id="bulkTransfer" hidden>
+            <span id="bulkTransferStatus" role="status"></span>
+            <span class="transfer-bar"><span id="bulkTransferFill"></span></span>
+          </div>
+        </div>
       </div>
-    </form>
-  </dialog>
+    </section>
+  </div>
 
-  <dialog id="unpublishDialog" aria-labelledby="unpublishTitle">
-    <div class="dialog-top"><h2 id="unpublishTitle">Unpublish capture?</h2></div>
-    <p class="muted">The gallery link will go offline. The source capture and its local edits stay in Wisp.</p>
-    <div class="dialog-actions">
-      <button class="dl-button secondary" data-close="unpublishDialog" type="button" autofocus>Cancel</button>
-      <button class="dl-button" id="confirmUnpublish" type="button">Unpublish</button>
+  <dialog class="clip" id="clipDialog" aria-labelledby="clipTitle">
+    <div class="clip-frame" id="clipFrame">
+      <button class="clip-nav" id="clipPrev" type="button" aria-label="Previous capture" title="Previous (←)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+      </button>
+      <article class="clip-panel" id="captureView" tabindex="-1">
+        <div class="clip-stage">
+          <header class="clip-bar">
+            <p class="clip-kind"><svg class="icon" aria-hidden="true"><use id="recordKindIcon" href="#i-film"/></svg><span id="recordKind"></span><time id="recordDate"></time></p>
+            <span class="clip-position tabular" id="clipPosition"></span>
+          </header>
+          <div class="preview" id="preview"></div>
+        </div>
+
+        <aside class="clip-side" aria-label="Capture details">
+          <div class="clip-side-head">
+            <h2 class="visually-hidden" id="clipTitle">Capture details</h2>
+            <button class="icon-button" id="clipMore" type="button" aria-label="More actions" title="More actions" aria-haspopup="menu">
+              <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
+            </button>
+            <button class="icon-button" id="clipClose" type="button" aria-label="Close" title="Close (Esc)">
+              <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="clip-scroll">
+            <form class="details" id="editForm" novalidate>
+              <label class="visually-hidden" for="displayTitle">Title</label>
+              <input class="title-field" id="displayTitle" maxlength="160" required autocomplete="off" spellcheck="false">
+              <p class="filename" id="filename"></p>
+              <div class="props">
+                <label class="prop-label" for="game"><svg class="icon" aria-hidden="true"><use href="#i-gamepad"/></svg>Game</label>
+                <div class="prop-game">
+                  <button class="game-mark-button" id="gameMarkButton" type="button" hidden>
+                    <span class="game-mark" id="gameMark" aria-hidden="true"></span>
+                  </button>
+                  <input class="prop-field" id="game" maxlength="40" aria-describedby="gameHint" autocomplete="off" list="gameSuggestions">
+                </div>
+                <p class="hint details-hint" id="gameHint"></p>
+                <label class="prop-label" for="tags"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg>Tags</label>
+                <input class="prop-field" id="tags" aria-describedby="tagsHint" placeholder="Add tags, separated by commas" autocomplete="off">
+              </div>
+              <datalist id="gameSuggestions"></datalist>
+              <p class="visually-hidden" id="tagsHint">Separate tags with commas.</p>
+              <p class="save-state" id="saveState" aria-live="polite"></p>
+              <button class="visually-hidden" type="submit" id="saveEdit" tabindex="-1">Save</button>
+            </form>
+
+            <section class="clip-section share" id="shareSection" aria-labelledby="shareTitle">
+              <div class="section-head">
+                <h3 id="shareTitle">Share</h3>
+                <span class="share-state" id="recordVisibility"></span>
+              </div>
+
+              <div id="shareControls">
+                <div class="share-choices" role="group" aria-label="Choose who can see it">
+                  <button class="share-choice" id="sharePublic" type="button" data-visibility="public">
+                    <svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>
+                    <span><strong>Public</strong><small>Shown in your gallery</small></span>
+                  </button>
+                  <button class="share-choice" id="shareUnlisted" type="button" data-visibility="unlisted">
+                    <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
+                    <span><strong>Unlisted</strong><small>Anyone with the link</small></span>
+                  </button>
+                </div>
+                <p class="hint share-note" id="shareNote">The link is copied when the upload finishes.</p>
+                <details class="upload-options" id="qualityControls">
+                  <summary><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Upload options</summary>
+                  <label class="check-row"><input id="generateQualities" type="checkbox"> Create lower-quality versions</label>
+                  <div class="stack-8" id="qualityEncoderGroup" hidden>
+                    <label class="field-label" for="qualityEncoder">Encoder</label>
+                    <select class="dl-field" id="qualityEncoder">
+                      <option value="auto">Auto</option><option value="cpu">CPU</option>
+                      <option value="amd">AMD GPU</option><option value="nvidia">NVIDIA GPU</option>
+                    </select>
+                    <p class="hint">Update the gallery server before publishing quality versions.</p>
+                  </div>
+                </details>
+              </div>
+
+              <div id="sharedControls" hidden>
+                <div class="link-row">
+                  <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
+                  <span class="link-text" id="shareLink"></span>
+                  <button class="dl-button" data-variant="secondary" data-size="small" id="copyButton" type="button">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy
+                  </button>
+                </div>
+                <div class="visibility-row">
+                  <div class="segmented" role="radiogroup" aria-label="Visibility">
+                    <label><input type="radio" name="visibility" value="public"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Public</label>
+                    <label><input type="radio" name="visibility" value="unlisted"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Unlisted</label>
+                  </div>
+                  <button class="dl-button" data-variant="danger" data-size="small" id="unpublishButton" type="button">Unpublish</button>
+                </div>
+                <p class="hint" id="visibilityHelp"></p>
+                <div class="update-row" id="updateRow" hidden>
+                  <p class="hint" id="updateHint">Your changes are only on this PC.</p>
+                  <button class="dl-button" data-size="small" id="publishButton" type="button">Update shared copy</button>
+                </div>
+              </div>
+
+              <div class="transfer" id="transfer" hidden>
+                <div class="transfer-line"><span id="transferStatus" role="status"></span><span class="tabular" id="transferPercent"></span></div>
+                <div class="transfer-bar" id="transferBar"><span id="transferFill"></span></div>
+              </div>
+              <button class="dl-button" data-variant="secondary" data-size="small" id="retryButton" type="button" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Retry
+              </button>
+              <div class="cleanup" id="cleanup" hidden>
+                <p id="cleanupText" class="hint"></p>
+                <button class="dl-button" data-variant="ghost" data-size="small" id="cleanupButton" type="button">Retry cleanup</button>
+              </div>
+              <p class="error inline-error" id="detailError" role="alert" hidden></p>
+            </section>
+
+            <section class="clip-section clip-actions" aria-label="More actions">
+              <button class="action-row" id="transcodeButton" type="button" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-transcode"/></svg><span>Transcode video…</span>
+              </button>
+              <button class="action-row" id="trashButton" type="button">
+                <svg class="icon" aria-hidden="true"><use id="trashIcon" href="#i-trash"/></svg><span id="trashLabel">Move to Trash</span><kbd aria-hidden="true">Del</kbd>
+              </button>
+              <p class="hint action-hint" id="trashHint">The source file stays in its folder.</p>
+            </section>
+          </div>
+        </aside>
+      </article>
+      <button class="clip-nav" id="clipNext" type="button" aria-label="Next capture" title="Next (→)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+      </button>
     </div>
   </dialog>
+
+  <dialog class="settings" id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="settings-frame">
+      <nav class="settings-nav" aria-labelledby="settingsTitle">
+        <h2 id="settingsTitle">Settings</h2>
+        <div class="settings-tabs" id="settingsTabs" role="tablist" aria-orientation="vertical">
+          <button class="settings-tab" type="button" role="tab" id="tab-general" data-section="general" aria-controls="panel-general" aria-selected="true">
+            <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>General
+          </button>
+          <button class="settings-tab" type="button" role="tab" id="tab-library" data-section="library" aria-controls="panel-library" aria-selected="false" tabindex="-1">
+            <svg class="icon" aria-hidden="true"><use href="#i-library"/></svg>Library and games
+          </button>
+          <button class="settings-tab" type="button" role="tab" id="tab-gallery" data-section="gallery" aria-controls="panel-gallery" aria-selected="false" tabindex="-1">
+            <svg class="icon" aria-hidden="true"><use href="#i-server"/></svg>Gallery connection<span class="status-dot" id="settingsHostDot" data-state="off"></span>
+          </button>
+          <button class="settings-tab" type="button" role="tab" id="tab-shortcuts" data-section="shortcuts" aria-controls="panel-shortcuts" aria-selected="false" tabindex="-1">
+            <svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg>Keyboard shortcuts
+          </button>
+          <button class="settings-tab" type="button" role="tab" id="tab-about" data-section="about" aria-controls="panel-about" aria-selected="false" tabindex="-1">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>About
+          </button>
+        </div>
+      </nav>
+
+      <div class="settings-body">
+        <button class="icon-button settings-close" data-close="settingsDialog" type="button" aria-label="Close settings" title="Close (Esc)">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+
+        <section class="settings-panel" id="panel-general" role="tabpanel" aria-labelledby="tab-general">
+          <h3>General</h3>
+          <div class="setting-group">
+            <div class="setting-row">
+              <div class="setting-text">
+                <strong id="zoomLabel">Zoom</strong>
+                <small>Make everything larger or smaller. Ctrl + plus, Ctrl + minus and Ctrl + 0 work anywhere in Wisp.</small>
+              </div>
+              <div class="zoom-control" role="group" aria-labelledby="zoomLabel">
+                <button class="icon-button" id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out (Ctrl −)"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                <output class="zoom-value tabular" id="zoomValue" aria-live="polite">100%</output>
+                <button class="icon-button" id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in (Ctrl +)"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                <button class="dl-button" data-variant="ghost" data-size="small" id="zoomReset" type="button">Reset</button>
+              </div>
+            </div>
+          </div>
+
+          <h4>Previews</h4>
+          <div class="setting-group">
+            <label class="setting-row">
+              <span class="setting-text"><strong>Play clips when you hover</strong><small>Plays a preview on the thumbnail while the pointer rests on it.</small></span>
+              <input class="switch" id="prefHoverPlay" type="checkbox" role="switch">
+            </label>
+            <label class="setting-row">
+              <span class="setting-text"><strong>Sound in hover previews</strong><small>Press M while browsing to switch it quickly.</small></span>
+              <input class="switch" id="prefHoverSound" type="checkbox" role="switch">
+            </label>
+            <label class="setting-row">
+              <span class="setting-text"><strong>Play clips when they open</strong><small>Starts playback as soon as you open a clip.</small></span>
+              <input class="switch" id="prefAutoplay" type="checkbox" role="switch">
+            </label>
+          </div>
+
+          <h4>Privacy</h4>
+          <div class="setting-group">
+            <div class="setting-row">
+              <span class="setting-text"><strong>Lock Wisp</strong><small>Hides your library until you enter your password again.</small></span>
+              <button class="dl-button" data-variant="secondary" data-size="small" id="settingsLock" type="button"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Lock now</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+          <h3>Library and games</h3>
+          <div class="settings-subhead">
+            <h4>Watched folders</h4>
+            <button class="dl-button" data-variant="secondary" data-size="small" id="settingsAddFolder" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add folder</button>
+          </div>
+          <p class="hint settings-lead">New clips and screenshots in these folders appear in your library automatically.</p>
+          <ul class="setting-list" id="settingsFolders" role="list"></ul>
+
+          <div class="settings-subhead">
+            <h4>Games</h4>
+          </div>
+          <p class="hint settings-lead">Pick an icon for each game. Any square-ish image works: Wisp crops it and keeps a copy on this PC.</p>
+          <ul class="setting-list" id="settingsGames" role="list"></ul>
+        </section>
+
+        <section class="settings-panel" id="panel-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
+          <h3>Gallery connection</h3>
+          <div class="connection-state" id="connectionState">
+            <span class="status-dot" id="connectionDot" data-state="off"></span>
+            <div><strong id="connectionTitle">Not connected</strong><small id="connectionDetail">Wisp uploads the captures you share to a computer you control. That computer runs your gallery website.</small></div>
+          </div>
+
+          <form id="settingsForm" novalidate>
+            <ol class="setup-steps" role="list">
+              <li class="setup-step">
+                <span class="step-number" aria-hidden="true">1</span>
+                <div class="step-body">
+                  <h4>Create your publisher key</h4>
+                  <p class="hint" id="keyIntro">The host installer asks for this key. It lets this PC upload to your gallery, and nothing else.</p>
+                  <div class="key-box" id="keyBox" hidden>
+                    <code class="key-text" id="publicKey"></code>
+                    <button class="dl-button" data-variant="secondary" data-size="small" id="copyPublicKey" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy key</button>
+                  </div>
+                  <div class="button-row">
+                    <button class="dl-button" data-size="small" id="createKey" type="button"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>Create a key</button>
+                    <button class="dl-button" data-variant="ghost" data-size="small" id="keyButton" type="button">Use an existing key…</button>
+                  </div>
+                  <p class="filename" id="keyPathText"></p>
+                  <input id="keyPath" type="hidden">
+                </div>
+              </li>
+              <li class="setup-step">
+                <span class="step-number" aria-hidden="true">2</span>
+                <div class="step-body">
+                  <h4>Run the host installer</h4>
+                  <p class="hint">On the Linux computer that will host your gallery, open a terminal and run this command. Paste your key when it asks.</p>
+                  <div class="code-row">
+                    <code id="installCommand">curl -fsSL https://raw.githubusercontent.com/myutx/Wisp/master/deploy/install-host.sh | bash</code>
+                    <button class="icon-button" id="copyInstall" type="button" aria-label="Copy command" title="Copy command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+                  </div>
+                  <p class="hint">Hosting on Windows, with Docker or on a public website? Follow docs/HOSTING.md in the Wisp repository instead.</p>
+                </div>
+              </li>
+              <li class="setup-step">
+                <span class="step-number" aria-hidden="true">3</span>
+                <div class="step-body">
+                  <h4>Paste the setup code</h4>
+                  <p class="hint">When it finishes, the installer prints a code that starts with wisp-setup.</p>
+                  <label class="visually-hidden" for="setupCode">Setup code</label>
+                  <input class="dl-field mono" id="setupCode" placeholder="wisp-setup:…" autocomplete="off" spellcheck="false">
+                  <p class="setup-code-state" id="setupCodeState" aria-live="polite"></p>
+
+                  <details class="manual-fields" id="manualFields">
+                    <summary><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Connection details</summary>
+                    <div class="form-stack">
+                      <div class="form-grid address">
+                        <div class="field"><label class="field-label" for="host">Host address</label><input class="dl-field" id="host" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></div>
+                        <div class="field"><label class="field-label" for="port">SFTP port</label><input class="dl-field tabular" id="port" type="number" min="1" max="65535" value="2222"></div>
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for="account">Upload account</label>
+                        <input class="dl-field" id="account" placeholder="wisp-publisher" value="wisp-publisher" autocomplete="off" spellcheck="false">
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for="fingerprint">Server fingerprint</label>
+                        <div class="paired">
+                          <input class="dl-field mono" id="fingerprint" placeholder="SHA256:…" spellcheck="false" autocomplete="off">
+                          <button class="dl-button" data-variant="secondary" id="fetchFingerprint" type="button">Read from host</button>
+                        </div>
+                        <p class="hint">Proves you are uploading to your own computer. Compare it with the one the installer printed.</p>
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for="publicUrl">Gallery address</label>
+                        <input class="dl-field" id="publicUrl" type="url" placeholder="http://192.168.1.50:8080" autocomplete="off" spellcheck="false">
+                        <p class="hint">Share links use this address. Use HTTPS for a public website.</p>
+                      </div>
+                    </div>
+                  </details>
+                </div>
+              </li>
+            </ol>
+
+            <div class="connection-result" id="connectionResult" aria-live="polite" hidden></div>
+            <p class="error" role="alert" id="settingsError" hidden></p>
+            <div class="settings-actions">
+              <button class="dl-button" data-variant="secondary" id="testConnection" type="button">Test connection</button>
+              <button class="dl-button" id="saveSettings" type="submit">Save connection</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="settings-panel" id="panel-shortcuts" role="tabpanel" aria-labelledby="tab-shortcuts" hidden>
+          <h3>Keyboard shortcuts</h3>
+          <div class="shortcut-groups" id="shortcutList"></div>
+        </section>
+
+        <section class="settings-panel" id="panel-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+          <h3>About</h3>
+          <div class="about">
+            <img src="wisp-app-icon.svg" width="56" height="56" alt="">
+            <div>
+              <strong>Wisp Publisher 0.1.0</strong>
+              <p class="hint">Wisp keeps your capture library on this PC and publishes the copies you choose to a gallery you host yourself.</p>
+              <p class="hint">Licensed under the GNU Affero General Public License, version 3. Geist fonts are licensed under the SIL Open Font License.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="folderDialog" aria-labelledby="folderTitle">
+    <form id="folderForm">
+      <header class="dialog-head">
+        <div>
+          <h2 id="folderTitle">Watched folder</h2>
+          <p id="folderPath" class="filename"></p>
+        </div>
+        <button class="icon-button" data-close="folderDialog" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <label class="field-label" for="folderGame">Default game</label>
+          <input class="dl-field" id="folderGame" maxlength="40" placeholder="Use the filename prefix" autofocus list="gameSuggestions">
+          <p class="hint">A game set on a capture takes priority over this.</p>
+        </div>
+        <p class="error" role="alert" id="folderError" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button class="dl-button" data-variant="danger" id="removeFolder" type="button">Stop watching</button>
+        <span class="filters-spacer"></span>
+        <button class="dl-button" data-variant="ghost" data-close="folderDialog" type="button">Cancel</button>
+        <button class="dl-button" type="submit">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="dialog dialog-small" id="bulkDialog" aria-labelledby="bulkTitle">
+    <form id="bulkForm">
+      <header class="dialog-head">
+        <div>
+          <h2 id="bulkTitle">Set game and tags</h2>
+          <p class="hint" id="bulkSummary"></p>
+        </div>
+        <button class="icon-button" data-close="bulkDialog" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <label class="field-label" for="bulkGame">Game</label>
+          <input class="dl-field" id="bulkGame" maxlength="40" placeholder="Keep each capture’s game" autocomplete="off" list="gameSuggestions" autofocus>
+        </div>
+        <div class="field">
+          <label class="field-label" for="bulkTags">Add tags</label>
+          <input class="dl-field" id="bulkTags" placeholder="Separated by commas" autocomplete="off">
+        </div>
+        <p class="error" role="alert" id="bulkError" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button class="dl-button" data-variant="ghost" data-close="bulkDialog" type="button">Cancel</button>
+        <button class="dl-button" id="bulkApply" type="submit">Apply</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="transcodeDialog" aria-labelledby="transcodeTitle">
+    <form id="transcodeForm">
+      <header class="dialog-head">
+        <div>
+          <h2 id="transcodeTitle">Transcode video</h2>
+          <p class="hint">Saves a new copy next to the original.</p>
+        </div>
+        <button class="icon-button" data-close="transcodeDialog" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="dialog-body form-stack">
+        <div class="form-grid two">
+          <div class="field">
+            <label class="field-label" for="transcodeCodec">Format</label>
+            <select class="dl-field" id="transcodeCodec">
+              <option value="h264">H.264 (MP4)</option><option value="h265">H.265 (MP4)</option>
+              <option value="av1">AV1 (MP4)</option><option value="vp9">VP9 (WebM)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="transcodeEncoder">Encoder</label>
+            <select class="dl-field" id="transcodeEncoder">
+              <option value="auto">Auto</option><option value="cpu">CPU</option>
+              <option value="amd">AMD GPU</option><option value="nvidia">NVIDIA GPU</option>
+            </select>
+          </div>
+        </div>
+        <label class="check-row"><input id="transcodeHdr" type="checkbox"> Convert HDR to SDR</label>
+        <p class="hint" id="transcodeHdrHint" hidden>This video uses HDR.</p>
+      </div>
+      <footer class="dialog-foot">
+        <button class="dl-button" data-variant="ghost" data-close="transcodeDialog" type="button">Cancel</button>
+        <button class="dl-button" type="submit" autofocus>Save encoded copy</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="dialog dialog-small" id="unpublishDialog" aria-labelledby="unpublishTitle">
+    <header class="dialog-head"><h2 id="unpublishTitle">Unpublish capture?</h2></header>
+    <div class="dialog-body"><p class="muted" id="unpublishText">The share link stops working. The capture and your edits stay on this PC.</p></div>
+    <footer class="dialog-foot">
+      <button class="dl-button" data-variant="ghost" data-close="unpublishDialog" type="button" autofocus>Cancel</button>
+      <button class="dl-button" id="confirmUnpublish" type="button">Unpublish</button>
+    </footer>
+  </dialog>
+
+  <div class="menu" id="contextMenu" role="menu" hidden></div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <div class="zoom-badge tabular" id="zoomBadge" aria-hidden="true" hidden></div>
 </body>
 </html>

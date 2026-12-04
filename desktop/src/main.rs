@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{path::PathBuf, sync::Arc};
+mod local_video;
+
+use std::{path::{Path, PathBuf}, sync::Arc};
 
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -11,7 +13,10 @@ use tauri::{
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use wisp_common::{valid_id, Visibility};
-use wisp_publisher::{Details, Edit, OwnerStatus, Progress, Publisher, ScanResult, Snapshot, SshSettings};
+use wisp_publisher::{
+    ConnectionCheck, Details, Edit, Encoder, OwnerStatus, Progress, Publisher, PublisherKey, ScanResult, Snapshot,
+    SshSettings, TranscodeOptions,
+};
 
 type Ipc<T> = std::result::Result<T, String>;
 
@@ -99,6 +104,44 @@ async fn pick_ssh_key(window: WebviewWindow) -> Ipc<Option<String>> {
 }
 
 #[tauri::command]
+async fn publisher_public_key(window: WebviewWindow, path: String) -> Ipc<String> {
+    background(window, move |app| app.publisher_public_key(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn create_publisher_key(window: WebviewWindow) -> Ipc<PublisherKey> {
+    background(window, |app| app.create_publisher_key()).await
+}
+
+#[tauri::command]
+async fn probe_fingerprint(window: WebviewWindow, host: String, port: u16) -> Ipc<String> {
+    background(window, move |app| app.probe_fingerprint(&host, port)).await
+}
+
+#[tauri::command]
+async fn test_connection(window: WebviewWindow, settings: SshSettings) -> Ipc<ConnectionCheck> {
+    background(window, move |app| app.test_connection(settings)).await
+}
+
+#[tauri::command]
+async fn pick_game_icon(window: WebviewWindow, game: String) -> Ipc<bool> {
+    background(window.clone(), move |app| {
+        let token = app.owner_token()?;
+        let Some(file) = window.dialog().file().set_parent(&window)
+            .set_title("Choose an icon for ".to_owned() + game.trim())
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "ico", "bmp", "gif"])
+            .blocking_pick_file() else { return Ok(false) };
+        app.set_game_icon(&token, &game, &file.into_path().context("Choose a local image")?)?;
+        Ok(true)
+    }).await
+}
+
+#[tauri::command]
+async fn remove_game_icon(window: WebviewWindow, game: String) -> Ipc<()> {
+    background(window, move |app| app.remove_game_icon(&game)).await
+}
+
+#[tauri::command]
 async fn folder_rule(window: WebviewWindow, id: String, game: String) -> Ipc<()> {
     background(window, move |app| app.set_folder_game(&id, &game)).await
 }
@@ -124,8 +167,26 @@ async fn trash(window: WebviewWindow, id: String, trashed: bool) -> Ipc<()> {
 }
 
 #[tauri::command]
-async fn inspect(window: WebviewWindow, id: String) -> Ipc<Details> {
-    background(window, move |app| app.inspect(&id)).await
+async fn inspect(window: WebviewWindow, id: String) -> Ipc<PreviewDetails> {
+    let origin = window.state::<local_video::Origin>().0.clone();
+    background(window, move |app| {
+        let details = app.inspect(&id)?;
+        let video_url = if details.video {
+            let origin = origin.map_err(anyhow::Error::msg)?;
+            let token = app.owner_token()?;
+            Some(format!("{origin}/{token}/{id}/clip"))
+        } else {
+            None
+        };
+        Ok(PreviewDetails { details, video_url })
+    }).await
+}
+
+#[derive(Serialize)]
+struct PreviewDetails {
+    #[serde(flatten)]
+    details: Details,
+    video_url: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -141,9 +202,29 @@ fn reporter(window: &WebviewWindow, id: &str) -> impl FnMut(Progress) + Send + '
 }
 
 #[tauri::command]
-async fn publish(window: WebviewWindow, id: String, visibility: Visibility) -> Ipc<()> {
+async fn publish(window: WebviewWindow, id: String, visibility: Visibility, rendition_encoder: Option<Encoder>) -> Ipc<()> {
     let report = reporter(&window, &id);
-    background(window, move |app| app.publish(&id, visibility, report)).await
+    background(window, move |app| app.publish_with_renditions(&id, visibility, rendition_encoder, report)).await
+}
+
+#[tauri::command]
+async fn transcode_capture(window: WebviewWindow, id: String, options: TranscodeOptions) -> Ipc<Option<String>> {
+    let mut report = reporter(&window, &id);
+    background(window.clone(), move |app| {
+        let owner = app.owner_token()?;
+        let extension = options.codec.extension();
+        let Some(destination) = window.dialog().file().set_parent(&window)
+            .set_title("Save encoded copy")
+            .set_file_name(format!("wisp-copy.{extension}"))
+            .add_filter("Video", &[extension])
+            .blocking_save_file() else { return Ok(None) };
+        ensure!(app.owner_token()? == owner, "Unlock Wisp again");
+        let destination = destination.into_path().context("Choose a local destination")?;
+        let encoder = app.transcode_to(&id, &destination, &options, |fraction| {
+            report(Progress { phase: "transcoding", bytes: (fraction * 10_000.0) as u64, total: 10_000 });
+        })?;
+        Ok(Some(encoder))
+    }).await
 }
 
 #[tauri::command]
@@ -180,12 +261,16 @@ fn preview(
     let (Some(token), Some(id), Some(kind), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
         return error(404);
     };
-    if !valid_id(token) || !valid_id(id) || !matches!(kind, "poster" | "media") { return error(404); }
+    if !valid_id(token) || !valid_id(id) || !matches!(kind, "poster" | "media" | "icon") { return error(404); }
     let head = request.method() == Method::HEAD;
     if !head && request.method() != Method::GET { return error(405); }
     if !app.owner_token().is_ok_and(|current| current == token) { return error(403); }
     let range = request.headers().get(header::RANGE).map(|header| header.to_str().unwrap_or(""));
-    let result = app.preview(token, id, kind == "poster", range, head);
+    let result = if kind == "icon" {
+        app.icon_preview(token, id, range, head)
+    } else {
+        app.preview(token, id, kind == "poster", range, head)
+    };
     let Ok(result) = result else { return error(404) };
     let mut builder = response(result.status)
         .header(header::CONTENT_TYPE, result.mime)
@@ -209,6 +294,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let catalog = Arc::new(Publisher::open(&app.path().app_local_data_dir()?)?);
+            app.manage(local_video::start(Arc::clone(&catalog)));
             app.manage(catalog);
             WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .on_navigation(|url| {
@@ -228,8 +314,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             owner_status, create_owner, unlock, lock, snapshot, scan, pick_folder, pick_files,
-            pick_ssh_key, folder_rule, remove_folder, save_settings, edit, trash,
-            inspect, publish, unpublish, retry, retry_cleanup, copy_link
+            pick_ssh_key, publisher_public_key, create_publisher_key, probe_fingerprint, test_connection,
+            pick_game_icon, remove_game_icon, folder_rule, remove_folder, save_settings, edit, trash,
+            inspect, publish, transcode_capture, unpublish, retry, retry_cleanup, copy_link
         ])
         .run(tauri::generate_context!())
         .expect("start Wisp Publisher");

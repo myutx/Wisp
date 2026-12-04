@@ -23,7 +23,18 @@
     ],
     "security": {
       "capabilities": ["publisher"],
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' wispmedia: http://wispmedia.localhost; media-src wispmedia: http://wispmedia.localhost; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "font-src": "'self'",
+        "img-src": "'self' wispmedia: http://wispmedia.localhost",
+        "media-src": "http://127.0.0.1:*",
+        "connect-src": "ipc: http://ipc.localhost",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      }
     }
   },
   "bundle": {
@@ -36,7 +47,7 @@
         "bundleMediaFramework": true
       },
       "deb": {
-        "depends": ["ffmpeg", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-libav"]
+        "depends": ["ffmpeg", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"]
       }
     }
   }

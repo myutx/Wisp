@@ -7,7 +7,7 @@ use std::{
 use anyhow::{anyhow, ensure, Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use wisp_common::{clean_title, Format};
 
 use crate::{new_id, publish::Publication, SshSettings};
@@ -32,6 +32,12 @@ pub struct Folder {
     pub game: Option<String>,
 }
 
+#[derive(Clone, Serialize)]
+pub struct GameIcon {
+    pub game: String,
+    pub id: String,
+}
+
 pub fn init(db: &Connection) -> Result<()> {
     db.execute_batch(
         "PRAGMA journal_mode = WAL;
@@ -52,6 +58,10 @@ pub fn init(db: &Connection) -> Result<()> {
              game_override TEXT,
              trashed INTEGER NOT NULL DEFAULT 0,
              publication TEXT NOT NULL DEFAULT '{}'
+         );
+         CREATE TABLE IF NOT EXISTS game_icons (
+             game TEXT PRIMARY KEY,
+             id TEXT UNIQUE NOT NULL
          );",
     )?;
     Ok(())
@@ -98,6 +108,29 @@ pub fn folder_rule(db: &Connection, id: &str, game: Option<&str>) -> Result<()> 
 pub fn remove_folder(db: &Connection, id: &str) -> Result<()> {
     db.execute("DELETE FROM folders WHERE id = ?1", [id])?;
     Ok(())
+}
+
+pub fn game_icons(db: &Connection) -> Result<Vec<GameIcon>> {
+    let mut query = db.prepare("SELECT game, id FROM game_icons ORDER BY game")?;
+    let icons = query.query_map([], |row| Ok(GameIcon { game: row.get(0)?, id: row.get(1)? }))?;
+    Ok(icons.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Sets or clears the icon for a lowercase game key and returns the replaced icon ID.
+pub fn replace_game_icon(db: &Connection, game: &str, id: Option<&str>) -> Result<Option<String>> {
+    let previous = db.query_row("SELECT id FROM game_icons WHERE game = ?1", [game], |row| row.get(0)).optional()?;
+    match id {
+        Some(id) => db.execute(
+            "INSERT INTO game_icons (game, id) VALUES (?1, ?2) ON CONFLICT(game) DO UPDATE SET id = excluded.id",
+            params![game, id],
+        )?,
+        None => db.execute("DELETE FROM game_icons WHERE game = ?1", [game])?,
+    };
+    Ok(previous)
+}
+
+pub fn has_game_icon(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db.query_row("SELECT 1 FROM game_icons WHERE id = ?1", [id], |_| Ok(())).optional()?.is_some())
 }
 
 pub fn insert(db: &Connection, path: &Path, explicit: bool) -> Result<()> {

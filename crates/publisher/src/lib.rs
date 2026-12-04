@@ -1,7 +1,9 @@
 mod catalog;
 mod media;
 mod publish;
+mod setup;
 mod sftp;
+mod transcode;
 
 use std::{
     collections::HashSet,
@@ -26,9 +28,11 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 use wisp_common::{clean_tag, clean_tags, clean_title, valid_id, Format, Visibility};
 
-use catalog::{Capture, Folder};
+use catalog::{Capture, Folder, GameIcon};
 pub use media::Preview;
 pub use publish::{Action, Progress};
+pub use setup::{ConnectionCheck, GalleryCheck, PublisherKey};
+pub use transcode::{Encoder, TranscodeOptions, VideoCodec};
 
 pub struct Publisher {
     db: Mutex<Connection>,
@@ -36,6 +40,8 @@ pub struct Publisher {
     password_attempt: Mutex<Option<Instant>>,
     active: Mutex<HashSet<String>>,
     cache: PathBuf,
+    icons: PathBuf,
+    keys: PathBuf,
     thumbnails: Mutex<()>,
     scan: Mutex<()>,
     _instance: File,
@@ -78,12 +84,7 @@ impl SshSettings {
     }
 
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            self.port > 0 && !self.host.is_empty() && self.host.len() <= 253
-                && (self.host.parse::<std::net::IpAddr>().is_ok()
-                    || self.host.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))),
-            "Enter the hosting laptop's LAN IP or hostname and its SSH port"
-        );
+        validate_address(&self.host, self.port)?;
         ensure!(
             !self.user.is_empty() && self.user.len() <= 64
                 && self.user.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')),
@@ -94,6 +95,16 @@ impl SshSettings {
         ensure!(Path::new(&self.key_path).is_absolute(), "Choose the publisher's SSH private key");
         Ok(())
     }
+}
+
+fn validate_address(host: &str, port: u16) -> Result<()> {
+    ensure!(
+        port > 0 && !host.is_empty() && host.len() <= 253
+            && (host.parse::<std::net::IpAddr>().is_ok()
+                || host.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))),
+        "Enter the hosting computer's LAN IP or hostname and its SFTP port"
+    );
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -107,6 +118,7 @@ pub struct Snapshot {
     pub token: String,
     pub items: Vec<CaptureView>,
     pub folders: Vec<Folder>,
+    pub game_icons: Vec<GameIcon>,
     pub host: Option<SshSettings>,
 }
 
@@ -149,6 +161,7 @@ pub struct ScanResult {
 #[derive(Serialize)]
 pub struct Details {
     pub video: bool,
+    pub hdr: bool,
     pub duration_seconds: f64,
 }
 
@@ -178,6 +191,8 @@ impl Publisher {
             password_attempt: Mutex::new(None),
             active: Mutex::new(HashSet::new()),
             cache,
+            icons: data.join("game-icons"),
+            keys: data.join("keys"),
             thumbnails: Mutex::new(()),
             scan: Mutex::new(()),
             _instance: instance,
@@ -231,6 +246,7 @@ impl Publisher {
         let owner = self.require()?;
         let db = self.db()?;
         let folders = catalog::folders(&db)?;
+        let game_icons = catalog::game_icons(&db)?;
         let host = catalog::connection(&db)?;
         let mut items = Vec::new();
         for item in catalog::all(&db)? {
@@ -248,7 +264,7 @@ impl Publisher {
                 game_hint: hint,
                 hint_source,
                 captured_at: item.captured_at,
-                video: Format::from_path(&item.path) == Some(Format::Mp4),
+                video: Format::from_path(&item.path).is_some_and(Format::is_video),
                 trashed: item.trashed,
                 visible: live.map(|live| live.manifest.visibility),
                 link: live.map(|live| format!("{}/watch/{}", live.host.public_url, live.manifest.share_id)),
@@ -258,7 +274,7 @@ impl Publisher {
                 cleanup_error: item.publication.cleanup.iter().find_map(|entry| entry.error.clone()),
             });
         }
-        Ok(Snapshot { token: owner.as_ref().cloned().context("Unlock Wisp first")?, items, folders, host })
+        Ok(Snapshot { token: owner.as_ref().cloned().context("Unlock Wisp first")?, items, folders, game_icons, host })
     }
 
     pub fn add_files(&self, token: &str, files: Vec<PathBuf>) -> Result<ScanResult> {
@@ -353,29 +369,155 @@ impl Publisher {
         catalog::set_setting(&*self.db()?, "host", &serde_json::to_string(&settings)?)
     }
 
+    /// Replaces a game's icon with a square copy of the chosen image.
+    pub fn set_game_icon(&self, token: &str, game: &str, source: &Path) -> Result<()> {
+        drop(self.require_token(token)?);
+        let key = clean_tag(game)?.to_lowercase();
+        let staged = setup::convert_icon(source, &self.icons)?;
+        let id = new_id();
+        let icon = self.icons.join(format!("{id}.png"));
+        let result = (|| {
+            let _owner = self.require_token(token)?;
+            fs::rename(&staged, &icon).context("Save the game icon")?;
+            match catalog::replace_game_icon(&*self.db()?, &key, Some(&id)) {
+                Ok(previous) => {
+                    if let Some(previous) = previous {
+                        let _ = fs::remove_file(self.icons.join(format!("{previous}.png")));
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    let _ = fs::remove_file(&icon);
+                    Err(error)
+                }
+            }
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&staged);
+        }
+        result
+    }
+
+    pub fn remove_game_icon(&self, game: &str) -> Result<()> {
+        let _owner = self.require()?;
+        let key = clean_tag(game)?.to_lowercase();
+        if let Some(previous) = catalog::replace_game_icon(&*self.db()?, &key, None)? {
+            let _ = fs::remove_file(self.icons.join(format!("{previous}.png")));
+        }
+        Ok(())
+    }
+
+    pub fn icon_preview(&self, token: &str, id: &str, range: Option<&str>, head: bool) -> Result<Preview> {
+        let _owner = self.require_token(token)?;
+        ensure!(valid_id(id), "Invalid icon ID");
+        ensure!(catalog::has_game_icon(&*self.db()?, id)?, "The game icon was not found");
+        let file = File::open(self.icons.join(format!("{id}.png"))).context("Open the game icon")?;
+        ensure!(file.metadata()?.is_file(), "The game icon was not found");
+        media::response(file, "image/png", range, head)
+    }
+
+    /// Creates Wisp's own publisher key on first use and returns its public half.
+    pub fn create_publisher_key(&self) -> Result<PublisherKey> {
+        let token = self.owner_token()?;
+        let key = setup::create_key(&self.keys)?;
+        drop(self.require_token(&token)?);
+        Ok(key)
+    }
+
+    pub fn publisher_public_key(&self, private_key: &Path) -> Result<String> {
+        let token = self.owner_token()?;
+        let public_key = setup::public_key(private_key)?;
+        drop(self.require_token(&token)?);
+        Ok(public_key)
+    }
+
+    /// Reads a host's SSH fingerprint so the owner can compare it with the one the host shows.
+    pub fn probe_fingerprint(&self, host: &str, port: u16) -> Result<String> {
+        let token = self.owner_token()?;
+        let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+        validate_address(host, port)?;
+        let fingerprint = sftp::fingerprint(host, port)?;
+        drop(self.require_token(&token)?);
+        Ok(fingerprint)
+    }
+
+    /// Logs in with unsaved settings, checks the upload folders and asks the gallery whether it is running.
+    pub fn test_connection(&self, settings: SshSettings) -> Result<ConnectionCheck> {
+        let token = self.owner_token()?;
+        let settings = settings.normalized()?;
+        ensure!(Path::new(&settings.key_path).is_file(), "Choose a readable SSH private key file");
+        let mut connection = sftp::Sftp::connect(&settings)?;
+        publish::check_roots(&mut connection)?;
+        drop(connection);
+        let gallery = setup::check_gallery(&settings.public_url);
+        drop(self.require_token(&token)?);
+        Ok(ConnectionCheck { gallery })
+    }
+
     pub fn inspect(&self, id: &str) -> Result<Details> {
         let token = self.owner_token()?;
         let path = self.source_path(id)?;
         let source = media::Source::open(&path, false)?;
         let _owner = self.require_token(&token)?;
-        Ok(Details { video: source.format.is_video(), duration_seconds: source.duration_seconds })
+        Ok(Details {
+            video: source.format.is_video(),
+            hdr: source.video.as_ref().is_some_and(transcode::VideoInfo::is_hdr),
+            duration_seconds: source.duration_seconds,
+        })
+    }
+
+    pub fn transcode_to(
+        &self,
+        id: &str,
+        destination: &Path,
+        options: &TranscodeOptions,
+        mut progress: impl FnMut(f64),
+    ) -> Result<String> {
+        let activity = self.start_activity(id)?;
+        let path = self.source_path(id)?;
+        let source = media::Source::open(&path, true)?;
+        let video = source.video.as_ref().context("Choose a video to transcode")?;
+        let extension = options.codec.extension();
+        ensure!(
+            destination.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case(extension)),
+            "Save the encoded copy as a .{extension} file"
+        );
+        ensure!(!destination.exists(), "Choose a new file name for the encoded copy");
+        let parent = destination.parent().filter(|path| path.is_dir()).context("Choose a destination folder")?;
+        let trial = tempfile::tempdir_in(parent).context("Create a temporary folder for encoding")?;
+        let output = trial.path().join(format!("video.{extension}"));
+        let encoder = transcode::encode(&path, &output, video, options, |seconds| {
+            progress((seconds / source.duration_seconds).clamp(0.0, 1.0));
+        })?;
+        source.check_unchanged(&path)?;
+        let _owner = self.require_token(&activity.token)?;
+        tempfile::TempPath::try_from_path(output)?
+            .persist_noclobber(destination)
+            .context("Save the new encoded copy")?;
+        Ok(encoder)
     }
 
     pub fn preview(&self, token: &str, id: &str, thumbnail: bool, range: Option<&str>, head: bool) -> Result<Preview> {
-        drop(self.require_token(token)?);
-        let path = self.source_path(id)?;
         let (file, mime) = if thumbnail {
+            drop(self.require_token(token)?);
+            let path = self.source_path(id)?;
             let source = media::Source::open(&path, false)?;
             (self.open_thumbnail(&source, id, &path)?, "image/jpeg")
         } else {
-            let format = Format::from_path(&path).context("Unsupported media format")?;
-            let file = File::open(path)?;
-            ensure!(file.metadata()?.is_file(), "The source is unavailable");
-            (file, format.content_type())
+            self.open_preview_media(token, id)?
         };
         let response = media::response(file, mime, range, head)?;
         let _owner = self.require_token(token)?;
         Ok(response)
+    }
+
+    pub fn open_preview_media(&self, token: &str, id: &str) -> Result<(File, &'static str)> {
+        let _owner = self.require_token(token)?;
+        let path = self.source_path(id)?;
+        let format = Format::from_path(&path).context("Unsupported media format")?;
+        let file = File::open(path)?;
+        ensure!(file.metadata()?.is_file(), "The source is unavailable");
+        Ok((file, format.content_type()))
     }
 
     pub fn confirmed_link(&self, id: &str) -> Result<String> {
@@ -411,7 +553,7 @@ impl Publisher {
         let token = owner.as_ref().cloned().context("Unlock Wisp first")?;
         ensure!(valid_id(id), "Invalid capture ID");
         let mut active = self.active.lock().map_err(|_| anyhow!("Publisher activity lock unavailable"))?;
-        ensure!(active.insert(id.to_owned()), "A hosting change for this capture is already running");
+        ensure!(active.insert(id.to_owned()), "Another operation is already running for this capture");
         Ok(Activity { owner: self, id: id.to_owned(), token })
     }
 

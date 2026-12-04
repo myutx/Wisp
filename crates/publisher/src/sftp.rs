@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{Read, Write},
+    io::{self, Read, Write},
     net::{TcpStream, ToSocketAddrs},
     path::Path,
     time::Duration,
@@ -37,6 +37,25 @@ const PIPELINE: usize = 8;
 pub trait Transport: Read + Write {}
 impl<T: Read + Write> Transport for T {}
 
+struct SshChannel(ssh2::Channel);
+
+impl Read for SshChannel {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+
+impl Write for SshChannel {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        // Blocking writes already send data. The SSH channel's flush drops incoming replies.
+        Ok(())
+    }
+}
+
 pub struct Sftp {
     transport: Box<dyn Transport>,
     next_id: u32,
@@ -57,36 +76,15 @@ impl Stat {
 impl Sftp {
     pub fn connect(settings: &SshSettings) -> Result<Self> {
         settings.validate()?;
-        let mut socket = None;
-        let mut error = None;
-        for address in (settings.host.as_str(), settings.port).to_socket_addrs().context("Resolve the SFTP host")? {
-            match TcpStream::connect_timeout(&address, Duration::from_secs(6)) {
-                Ok(stream) => { socket = Some(stream); break; }
-                Err(failure) => error = Some(failure),
-            }
-        }
-        let socket = socket.with_context(|| {
-            error.map_or_else(|| "Could not reach the SFTP host".into(), |e| format!("Could not reach the SFTP host ({e})"))
-        })?;
-        socket.set_nodelay(true)?;
-        socket.set_read_timeout(Some(Duration::from_secs(25)))?;
-        socket.set_write_timeout(Some(Duration::from_secs(25)))?;
-        let mut session = Session::new()?;
-        session.set_tcp_stream(socket);
-        session.set_timeout(25_000);
-        session.method_pref(MethodType::HostKey, "ssh-ed25519")
-            .context("Enable Ed25519 host-key verification")?;
-        session.handshake().context("Connect to the SSH server")?;
-        let hash = session.host_key_hash(HashType::Sha256).context("SSH server did not provide a SHA-256 host key")?;
-        let actual = format!("SHA256:{}", STANDARD_NO_PAD.encode(hash));
-        ensure!(actual == settings.fingerprint,
+        let session = handshake(&settings.host, settings.port)?;
+        ensure!(host_fingerprint(&session)? == settings.fingerprint,
             "Host key does not match. Verify the SSH fingerprint on the hosting machine before trying again");
         session.userauth_pubkey_file(&settings.user, None, Path::new(&settings.key_path), None)
             .context("SSH key was rejected. Verify the dedicated account, key file, and authorized_keys")?;
         ensure!(session.authenticated(), "The SFTP account did not authenticate");
         let mut channel = session.channel_session()?;
         channel.subsystem("sftp").context("Start the SFTP subsystem")?;
-        Self::start(Box::new(channel))
+        Self::start(Box::new(SshChannel(channel)))
     }
 
     pub fn start(transport: Box<dyn Transport>) -> Result<Self> {
@@ -308,6 +306,40 @@ impl Sftp {
         result.extend_from_slice(data.0);
         Ok((id, result))
     }
+}
+
+/// Reads the SSH server's Ed25519 host key fingerprint without logging in.
+pub fn fingerprint(host: &str, port: u16) -> Result<String> {
+    host_fingerprint(&handshake(host, port)?)
+}
+
+fn handshake(host: &str, port: u16) -> Result<Session> {
+    let mut socket = None;
+    let mut error = None;
+    for address in (host, port).to_socket_addrs().context("Resolve the SFTP host")? {
+        match TcpStream::connect_timeout(&address, Duration::from_secs(6)) {
+            Ok(stream) => { socket = Some(stream); break; }
+            Err(failure) => error = Some(failure),
+        }
+    }
+    let socket = socket.with_context(|| {
+        error.map_or_else(|| "Could not reach the SFTP host".into(), |e| format!("Could not reach the SFTP host ({e})"))
+    })?;
+    socket.set_nodelay(true)?;
+    socket.set_read_timeout(Some(Duration::from_secs(25)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(25)))?;
+    let mut session = Session::new()?;
+    session.set_tcp_stream(socket);
+    session.set_timeout(25_000);
+    session.method_pref(MethodType::HostKey, "ssh-ed25519")
+        .context("Enable Ed25519 host-key verification")?;
+    session.handshake().context("Connect to the SSH server")?;
+    Ok(session)
+}
+
+fn host_fingerprint(session: &Session) -> Result<String> {
+    let hash = session.host_key_hash(HashType::Sha256).context("SSH server did not provide a SHA-256 host key")?;
+    Ok(format!("SHA256:{}", STANDARD_NO_PAD.encode(hash)))
 }
 
 fn status_ok(reply: &[u8]) -> Result<()> {

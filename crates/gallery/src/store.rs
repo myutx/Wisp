@@ -5,39 +5,52 @@ use std::{
 };
 
 use anyhow::{ensure, Context, Result};
-use rustix::fs::{self, Dir, Mode, OFlags};
 use wisp_common::{valid_id, Manifest, MANIFEST, MAX_MANIFEST, POSTER};
 
+#[cfg(unix)]
+#[path = "store/unix.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "store/windows.rs"]
+mod platform;
+
+use platform::Directory;
+
 pub struct Store {
-    root: File,
+    root: Directory,
 }
 
 pub struct Item {
     pub manifest: Manifest,
     pub media: File,
     pub poster: File,
+    directory: Directory,
+}
+
+impl Item {
+    pub fn open_rendition(&self, height: u16) -> Result<File> {
+        let rendition = self.manifest.renditions.iter().find(|rendition| rendition.height == height)
+            .context("This quality is not published")?;
+        regular(&self.directory, &rendition.file_name())
+    }
+
+    pub fn available_qualities(&self) -> Vec<u16> {
+        self.manifest.renditions.iter()
+            .filter(|rendition| regular(&self.directory, &rendition.file_name()).is_ok())
+            .map(|rendition| rendition.height)
+            .collect()
+    }
 }
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let fd = fs::open(
-            path,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .context("Open the published directory")?;
-        Ok(Self { root: fd.into() })
+        let root = Directory::open_root(path).context("Open the published directory")?;
+        Ok(Self { root })
     }
 
     pub fn get(&self, id: &str) -> Result<Item> {
         ensure!(valid_id(id), "Invalid share ID");
-        let fd = fs::openat(
-            &self.root,
-            id,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )?;
-        let dir = File::from(fd);
+        let dir = self.root.open_dir(id)?;
         let manifest_file = regular(&dir, MANIFEST)?;
         ensure!(manifest_file.metadata()?.len() <= MAX_MANIFEST, "Manifest is too large");
         let mut data = Vec::new();
@@ -47,14 +60,14 @@ impl Store {
         manifest.validate(id)?;
         let media = regular(&dir, manifest.format.file_name())?;
         let poster = regular(&dir, POSTER)?;
-        Ok(Item { manifest, media, poster })
+        Ok(Item { manifest, media, poster, directory: dir })
     }
 
     pub fn public(&self) -> Result<Vec<Manifest>> {
         let mut items = Vec::new();
-        for entry in Dir::read_from(&self.root)? {
-            let entry = entry?;
-            let Ok(id) = entry.file_name().to_str() else { continue };
+        for name in self.root.names()? {
+            let name = name?;
+            let Some(id) = name.to_str() else { continue };
             if let Ok(item) = self.get(id) {
                 if item.manifest.visibility == wisp_common::Visibility::Public {
                     items.push(item.manifest);
@@ -66,14 +79,8 @@ impl Store {
     }
 }
 
-fn regular(dir: &File, path: &str) -> Result<File> {
-    let fd = fs::openat(
-        dir,
-        path,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?;
-    let file = File::from(fd);
+fn regular(dir: &Directory, path: &str) -> Result<File> {
+    let file = dir.open_file(path)?;
     let info = file.metadata()?;
     ensure!(info.is_file() && info.len() != 0, "Incomplete item");
     Ok(file)

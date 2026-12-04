@@ -5,15 +5,17 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_VERSION: u8 = 1;
+pub const RENDITION_SCHEMA_VERSION: u8 = 2;
 pub const MANIFEST: &str = "item.json";
 pub const POSTER: &str = "thumbnail.jpg";
 pub const MAX_MANIFEST: u64 = 16 * 1024;
-pub const EXTENSIONS: &[&str] = &["mp4", "jpg", "jpeg", "png", "webp"];
+pub const EXTENSIONS: &[&str] = &["mp4", "webm", "jpg", "jpeg", "png", "webp"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Mp4,
+    Webm,
     Jpeg,
     Png,
     Webp,
@@ -23,6 +25,7 @@ impl Format {
     pub fn from_path(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "mp4" => Some(Self::Mp4),
+            "webm" => Some(Self::Webm),
             "jpg" | "jpeg" => Some(Self::Jpeg),
             "png" => Some(Self::Png),
             "webp" => Some(Self::Webp),
@@ -31,12 +34,13 @@ impl Format {
     }
 
     pub fn is_video(self) -> bool {
-        self == Self::Mp4
+        matches!(self, Self::Mp4 | Self::Webm)
     }
 
     pub fn file_name(self) -> &'static str {
         match self {
             Self::Mp4 => "media.mp4",
+            Self::Webm => "media.webm",
             Self::Jpeg => "media.jpg",
             Self::Png => "media.png",
             Self::Webp => "media.webp",
@@ -46,6 +50,7 @@ impl Format {
     pub fn content_type(self) -> &'static str {
         match self {
             Self::Mp4 => "video/mp4",
+            Self::Webm => "video/webm",
             Self::Jpeg => "image/jpeg",
             Self::Png => "image/png",
             Self::Webp => "image/webp",
@@ -71,6 +76,25 @@ pub enum Visibility {
     Unlisted,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rendition {
+    pub height: u16,
+}
+
+impl Rendition {
+    pub fn lower_than(source_height: u32) -> Vec<Self> {
+        [720, 480, 360].into_iter()
+            .filter(|height| u32::from(*height) < source_height)
+            .map(|height| Self { height })
+            .collect()
+    }
+
+    pub fn file_name(self) -> String {
+        format!("quality-{}p.mp4", self.height)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -83,16 +107,28 @@ pub struct Manifest {
     pub tags: Vec<String>,
     pub captured_at: DateTime<Utc>,
     pub visibility: Visibility,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renditions: Vec<Rendition>,
 }
 
 impl Manifest {
     pub fn validate(&self, directory: &str) -> Result<()> {
-        ensure!(self.schema_version == SCHEMA_VERSION, "Unsupported manifest version");
+        ensure!(matches!(self.schema_version, SCHEMA_VERSION | RENDITION_SCHEMA_VERSION), "Unsupported manifest version");
+        ensure!(
+            self.schema_version == RENDITION_SCHEMA_VERSION || (self.renditions.is_empty() && self.format != Format::Webm),
+            "The manifest version does not support this media"
+        );
         ensure!(valid_id(directory) && self.share_id == directory, "Invalid share ID");
         ensure!(self.revision > 0, "Invalid manifest revision");
         ensure!(self.kind == self.format.kind(), "Media kind and format disagree");
         ensure!(clean_title(&self.title)? == self.title, "Invalid manifest title");
         ensure!(clean_tags(&self.tags)? == self.tags, "Invalid manifest tags");
+        ensure!(self.renditions.is_empty() || self.format.is_video(), "Only videos can have quality versions");
+        let mut previous = u16::MAX;
+        for rendition in &self.renditions {
+            ensure!(matches!(rendition.height, 720 | 480 | 360) && rendition.height < previous, "Invalid quality list");
+            previous = rendition.height;
+        }
         Ok(())
     }
 }

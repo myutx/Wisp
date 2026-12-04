@@ -1,47 +1,70 @@
 {% extends "base.html" %}
-{% from "cards.html" import grid %}
+{% from "cards.html" import related_list %}
 {% block title %}{{ item.title }} · Wisp{% endblock %}
 {% block metadata %}
   {% if unlisted %}<meta name="robots" content="noindex, nofollow">{% endif %}
   <meta property="og:site_name" content="Wisp">
   <meta property="og:type" content="{% if item.video %}video.other{% else %}website{% endif %}">
   <meta property="og:title" content="{{ item.title }}">
-  <meta property="og:url" content="{{ watch_url }}">
+  <meta property="og:url" content="{{ item.watch_url }}">
   <meta property="og:image" content="{{ thumbnail_url }}">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="canonical" href="{{ watch_url }}">
+  <link rel="canonical" href="{{ item.watch_url }}">
+  {% if item.video %}<script src="/assets/gallery-player.js" defer></script>{% endif %}
 {% endblock %}
 {% block content %}
-<article class="watch">
-  <a class="back-link" href="/">← All captures</a>
-  <div class="viewer">
-    {% if item.video %}
-    <video src="{{ media_url }}" poster="{{ thumbnail_url }}" controls playsinline preload="metadata" aria-label="{{ item.title }}"></video>
-    {% else %}
-    <img src="{{ media_url }}" alt="{{ item.title }}">
-    {% endif %}
-  </div>
-  <header class="watch-meta">
-    <div>
-      <h1>{{ item.title }}</h1>
-      <div class="watch-details">
-        <span>{% if item.video %}Clip{% else %}Screenshot{% endif %}</span>
-        <time datetime="{{ item.timestamp }}">{{ item.date }}</time>
-        {% if unlisted %}<span class="unlisted">Unlisted</span>{% endif %}
+<article class="watch" aria-labelledby="watch-title">
+  <a class="wisp-back" href="{{ back_url }}"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>{% if back_url == "/" %}All captures{% else %}Back to library{% endif %}</a>
+  <div class="watch-layout{% if related %} has-related{% endif %}">
+    <div class="watch-main">
+      <div class="gallery-stage">
+        {% if item.video %}
+        <video id="gallery-video" src="{{ media_url }}" poster="{{ thumbnail_url }}" controls playsinline preload="metadata" aria-label="{{ item.title }}"></video>
+        {% else %}
+        <img src="{{ media_url }}" alt="{{ item.title }}">
+        {% endif %}
+        {% if qualities %}
+        <div id="gallery-quality" class="gallery-quality" hidden>
+          <label for="gallery-quality-choice">Quality</label>
+          <select class="dl-field" id="gallery-quality-choice">
+            <option value="auto">Auto</option>
+            <option value="original" data-src="{{ media_url }}">Original</option>
+            {% for height in qualities %}
+            <option value="{{ height }}" data-src="/media/{{ item.id }}/{{ height }}">{{ height }}p</option>
+            {% endfor %}
+          </select>
+          <span id="gallery-quality-status" role="status"></span>
+        </div>
+        {% endif %}
       </div>
+      <header class="watch-head">
+        <div class="watch-heading">
+          <h1 id="watch-title">{{ item.title }}</h1>
+          <p class="watch-meta">
+            <span class="watch-kind"><svg class="icon" aria-hidden="true"><use href="#i-{% if item.video %}film{% else %}image{% endif %}"/></svg>{% if item.video %}Clip{% else %}Screenshot{% endif %}</span>
+            <time datetime="{{ item.timestamp }}">{{ item.date }}</time>
+            {% if unlisted %}<span class="watch-badge"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Unlisted</span>{% endif %}
+          </p>
+        </div>
+        <div class="watch-actions">
+          <button class="dl-button" type="button" data-variant="secondary" data-copy-link="{{ item.watch_url }}" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy link
+          </button>
+          <a class="dl-button" href="/download/{{ item.id }}"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download</a>
+        </div>
+      </header>
       {% if item.tags %}
-      <ul class="tags watch-tags" role="list" aria-label="Capture tags">
-        {% for tag in item.tags %}<li><a href="{{ tag.url }}">{{ tag.name }}</a></li>{% endfor %}
+      <ul class="watch-tags" role="list" aria-label="Capture tags">
+        {% for tag in item.tags %}<li><a href="{{ tag.url }}"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg>{{ tag.name }}</a></li>{% endfor %}
       </ul>
       {% endif %}
     </div>
-    <a class="dl-button" data-variant="secondary" href="/download/{{ item.id }}"><span aria-hidden="true">↓</span> Download</a>
-  </header>
+    {% if related %}
+    <aside class="watch-aside" aria-labelledby="related-title">
+      <h2 id="related-title">More captures</h2>
+      {{ related_list(related, watch_query) }}
+    </aside>
+    {% endif %}
+  </div>
 </article>
-{% if related %}
-<section class="related" aria-labelledby="related-title">
-  <div class="section-heading"><h2 id="related-title">Related captures</h2></div>
-  {{ grid(related) }}
-</section>
-{% endif %}
 {% endblock %}
